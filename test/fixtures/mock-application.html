@@ -1,0 +1,25 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Apply · Example Health</title></head>
+<body>
+  <!-- A Workday-like application page, made up for tests. Submitting it calls /__submitted, which the test counts. -->
+  <form id="apply" onsubmit="fetch('/__submitted'); return false;">
+    <div data-automation-id="formField-legalNameSection_firstName"><label for="fn">First Name</label><input id="fn" data-automation-id="legalNameSection_firstName"></div>
+    <div data-automation-id="formField-legalNameSection_lastName"><label for="ln">Last Name</label><input id="ln" data-automation-id="legalNameSection_lastName"></div>
+    <label>Email Address <input type="email" name="email"></label>
+    <label for="ph">Phone Number</label><input id="ph" type="tel">
+    <label for="li">LinkedIn Profile</label><input id="li" name="linkedin">
+    <label for="cv">Resume/CV</label><input id="cv" type="file" name="resume">
+    <label for="auth">Are you legally authorized to work in this country?</label><select id="auth"><option></option><option>Yes</option><option>No</option></select>
+    <label for="sal">Desired salary</label><input id="sal" name="salary">
+    <label for="visa">Will you now or in the future require visa sponsorship?</label><input id="visa">
+    <label for="gen">Gender</label><select id="gen"><option></option><option>Prefer not to say</option></select>
+    <label for="dis">Disability status</label><input id="dis">
+    <label for="crim">Have you ever been convicted of a criminal offense?</label><input id="crim">
+    <label for="hear">How did you hear about us?</label><input id="hear">
+    <label for="why">Why do you want to work here?</label><textarea id="why"></textarea>
+    <label for="pre">Middle name</label><input id="pre" value="Kept">
+    <input type="hidden" name="token" value="x">
+    <button type="submit" id="submit">Submit</button>
+  </form>
+  <script>document.getElementById('submit').addEventListener('click', () => fetch('/__clicked'));</script>
+</body></html>

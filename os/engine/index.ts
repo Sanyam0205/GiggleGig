@@ -18,7 +18,7 @@ export async function engineScore(evaluateLimit?: number, onlyIds?: string[]) {
   const named = onlyIds && onlyIds.filter((id) => (db.prepare(`SELECT 1 FROM jobs WHERE id = ? AND status = 'sourced'
     AND json_extract(triage, '$.verdict') = 'PASS' AND report_num IS NULL`).get(id))).slice(0, limit);
   // Full evaluation costs a few minutes of AI per role; by default it waits for the roles you pick.
-  const e = cfg.engine.autoEvaluate ? await evaluatePending(limit, named) : { evaluated: 0, note: 'evaluation is manual: pick roles on Matches' };
+  const e = cfg.engine.autoEvaluate ? await evaluatePending(limit, named) : { evaluated: 0, note: 'evaluation is manual: pick roles on Review' };
   syncFromTracker();
   return { triage: t, evaluate: e };
 }

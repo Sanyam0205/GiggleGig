@@ -7,6 +7,7 @@ import { loadSearch } from '../config.ts';
 import { ENGINE_DATA } from '../engine/paths.ts';
 import { normCompany } from './ingest.ts';
 import { runSkill } from './tailor.ts';
+import { GMAIL_NOT_CONFIRMED, gmailAcknowledged } from '../store.ts';
 
 const SCHEMA = {
   type: 'object',
@@ -42,6 +43,9 @@ function prepWritten(since: number) {
 }
 
 export function syncInterviews() {
+  // Off unless the user turned it on, and never before they confirmed whose Google account is connected.
+  if (!loadSearch().calendar?.enabled) return Promise.resolve({ found: 0, skipped: 'calendar sync is off (Profile → Sources & alerts)' } as any);
+  if (!gmailAcknowledged().acknowledged) return Promise.resolve({ found: 0, skipped: GMAIL_NOT_CONFIRMED } as any);
   return withLock('calendar', { found: 0, busy: true } as any, syncNow);
 }
 

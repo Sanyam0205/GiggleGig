@@ -98,7 +98,7 @@ export function App() {
       <div className="shell">
         <nav className="rail" aria-label="Desk">
           {masthead}
-          <div className="masthead-sub">Situations vacant · {new Date().toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short' })}<br />{cfg?.profile?.name ?? 'Your job search'}</div>
+          <div className="masthead-sub">Situations vacant · {new Date().toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' })}<br />{cfg?.profile?.name ?? 'Your job search'}</div>
           {NAV.map((n) => (
             <a key={n.view} className="nav" href={`#/${n.view}`} aria-current={route.view === n.view ? 'page' : undefined}>
               <Icon name={n.icon} size={18} />

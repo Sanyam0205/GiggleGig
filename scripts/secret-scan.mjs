@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Blocks secrets from being committed. Never prints the matched text, only file:line and the rule.
-//   node scripts/secret-scan.mjs --staged      scan what is staged (used by the pre-commit hook and CI on a PR diff)
+//   node scripts/secret-scan.mjs --staged      scan what is staged (used by the pre-commit hook)
 //   node scripts/secret-scan.mjs --tree        scan every tracked-or-untracked, non-ignored file under the repo
 //   node scripts/secret-scan.mjs <file> …      scan the named files
 import { execFileSync } from 'node:child_process';
@@ -9,6 +9,7 @@ import { existsSync, readFileSync, statSync } from 'node:fs';
 const RULES = [
   ['Anthropic API key', /sk-ant-[A-Za-z0-9_-]{20,}/],
   ['OpenAI-style secret key', /\bsk-[A-Za-z0-9]{32,}\b/],
+  ['Firecrawl API key', /\bfc-[0-9a-f]{32}\b/],
   ['RapidAPI key', /\b[0-9a-f]{10}msh[0-9a-z]+p1[0-9a-z]+jsn[0-9a-z]+\b/],
   ['AWS access key id', /\bAKIA[0-9A-Z]{16}\b/],
   ['Google API key', /\bAIza[0-9A-Za-z_-]{35}\b/],

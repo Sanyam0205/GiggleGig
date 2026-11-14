@@ -1,39 +1,45 @@
 # Status
 
-As of 2026-11-12, `main` at `e4418c9`. Working tree was clean before these docs were added.
+As of 2026-11-15. HEAD is `03a1259` (docs only). The code, tests and `playbook/agent-rules.md` for Phases A–H and the
+2026-11-14 change are **uncommitted** (about 110 paths in `git status`). Plan:
+[plans/2026-11-12-gaps-windows-sources-drafts-fill.md](plans/2026-11-12-gaps-windows-sources-drafts-fill.md).
 
-## Current state
+## Current focus
 
-- Desk, API, CLI and agent runner are in place (`desk/`, `os/`). The desk type-checks cleanly
-  (`cd desk && npx tsc --noEmit`, run 2026-11-12).
-- Every agent role routes to Claude by default (`config/search.default.json` → `agents.routes`). Codex routing exists
-  in [os/agent.ts](../os/agent.ts) with fallback to Claude.
-- Search, evaluate and tailor are user-triggered from the desk. `automation.tailor` defaults to `manual` and
-  `engine.autoEvaluate` to `false` (`config/search.default.json`).
-- Resume intake (update or new candidate) backs up first, runs the `setup-context` skill and validates the result
-  before search is allowed ([os/pipeline/intake.ts](../os/pipeline/intake.ts)).
-- launchd scheduling exists but is opt-in (`npm run schedule:install`, [os/schedule.ts](../os/schedule.ts)).
+Hardening and verification of the uncommitted work. No new features until the open checks below are run.
 
-## In progress
+## Done recently
 
-- Removing the upstream engine's name from code, skills and docs (33 tracked files still name it outside `engine/`;
-  see [known-gaps.md](known-gaps.md) G-11).
-- UNVERIFIED: hosted multi-user version. Only referenced by git-ignored local notes (`.gitignore` lists `PLAN.md`);
-  nothing in tracked code implements it.
+- Phases A–H of the plan, 2026-11-12 (details: [history.md](history.md)).
+- 2026-11-14: BeBee roles filtered at ingest; closed LinkedIn roles skipped (`node os/cli.ts closed`). UNVERIFIED on a real closed page (G-35).
+- 2026-11-15: docs workflow repaired; decided items moved to [decisions.md](decisions.md).
 
 ## Next steps
 
-1. Give the agent operating guide a home before committing the new `CLAUDE.md` ([known-gaps.md](known-gaps.md) G-00).
-2. Fix the email-draft approval crash (G-09).
-3. Update stale screen names in user-facing messages (G-06).
-4. Resolve the `setup-context` `remote` contradiction (G-08).
-5. Add a test runner and a type-check for `os/` (G-12, G-13).
-6. Correct the operating-guide statements listed in G-01 to G-04.
+1. Commit the uncommitted work when the owner asks (run `npm run secret-scan` first). `CLAUDE.md` imports `playbook/agent-rules.md`, which is not tracked yet.
+2. Run the open checks below, starting with a native Windows run.
+3. Decide open decision 3 (below).
 
-## Blockers
+## Known state
 
-- The working-tree `CLAUDE.md` no longer holds the agents' runtime rules, which the agents are told to follow (G-00).
-- No automated tests, lint or `os/` type-check, so every change is verified by hand
-  ([known-gaps.md](known-gaps.md) G-12, G-13).
-- UNVERIFIED: Codex plan availability. Routes default to Claude in `config/search.default.json`; the reason is
-  not recorded in the repository.
+- `npm test`, 2026-11-15: 148 passed, 8 skipped; 1 of 10 files failed. `test/fill.test.ts` cannot launch a browser:
+  Playwright wants `chromium_headless_shell-1248`, the cache holds build 1255 (`~/Library/Caches/ms-playwright/`). Likely the engine's Playwright
+  copy differs from the one `npx playwright install` used; UNVERIFIED, not fixed.
+- No lint and no type-check for `os/` (G-13). `npm test` loads every module. Desk: `npm run desk:build` type-checks.
+- Not checked this session: whether the schedule is installed (re-run `npm run schedule:install`, G-24). An existing `config/search.json` needs the "Needs you" answers on Profile (G-26).
+
+## Open checks (UNVERIFIED until run for real)
+
+- Native Windows: the 10-step checklist in [workflow.md](workflow.md#windows) (G-23).
+- Assisted fill on a real Workday / Greenhouse posting (G-32); the one-time-code read has never run against Gmail.
+- Narrowed engine permissions and credential `Read` denies on a live evaluation and tailoring run (G-20, G-21).
+- Firecrawl search API response shape on a real scan (G-27).
+- Closed-role check on a real LinkedIn page (G-35).
+
+## Open questions
+
+- `fit_score` vs `score5` (decision 3, [architecture.md](architecture.md#open-decisions)).
+
+## Known gaps
+
+All in [known-gaps.md](known-gaps.md) (G-00 to G-35, each with "must be fixed when"). A past candidate's facts remain in git history (G-25).

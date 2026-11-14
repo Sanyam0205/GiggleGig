@@ -7,6 +7,8 @@ import { Kit } from '../parts/Kit';
 import { Stamp } from '../parts/Stamp';
 import { Track } from '../parts/Track';
 import { consignment, KIND_LABEL, tracking } from '../parts/postal';
+import { DraftPreview } from '../parts/DraftPreview';
+import { FillPreview } from '../parts/FillPreview';
 
 const LIMITS: Record<string, number> = { connection: 300, linkedin: 600 };
 
@@ -22,6 +24,8 @@ export function SlipSheet({ id, back }: { id: number; back: string }) {
   const [busy, setBusy] = useState<string | null>(null);
   const [fresh, setFresh] = useState(false);
   const [tab, setTab] = useState<'resume' | 'jd' | 'kit'>('resume');
+  const [preview, setPreview] = useState(false);
+  const [fill, setFill] = useState(false);
 
   const load = () => api.queueItem(id).then((d) => { setItem(d); setDraft(d.body?.body ?? ''); }).catch((e) => toast(e.message, true));
   useEffect(() => { load(); }, [id]);
@@ -44,7 +48,7 @@ export function SlipSheet({ id, back }: { id: number; back: string }) {
     setBusy(action);
     try {
       await api.decide(id, action, edited ? { body: draft } : undefined);
-      if (action === 'approve') { setFresh(true); toast(b.channel === 'email' ? 'Franked. Creating the Gmail draft…' : 'Franked.'); }
+      if (action === 'approve') { setFresh(true); toast('Franked.'); }
       if (action === 'reject') { toast('Rejected.'); window.location.hash = back; }
       if (action === 'done') toast(isApp ? 'Marked applied.' : 'Marked sent.');
       await load();
@@ -79,20 +83,32 @@ export function SlipSheet({ id, back }: { id: number; back: string }) {
           <a className="iconbtn" href={back} aria-label="Close"><Icon name="close" size={18} /></a>
         </div>
         <Track steps={tracking(item, item.job_status)} />
+        {fill && <FillPreview jobId={item.job_id} onClose={() => { setFill(false); load(); }} />}
+        {preview && <DraftPreview id={id} onClose={() => setPreview(false)} onSent={async () => { setPreview(false); await act('done'); }} />}
         {franked && <div style={{ position: 'relative', height: 0 }}><Stamp at={item.decided_at} fresh={fresh} /></div>}
 
         <div className="actions">
           {item.status === 'pending' && (
             <>
-              <button className="btn frank" disabled={!!busy} onClick={() => act('approve')}>{busy === 'approve' ? <span className="spin" /> : null}Approve{edited ? ' with edits' : ''}</button>
+              {b.channel === 'email'
+                ? <button className="btn frank" disabled={!!busy} onClick={async () => { if (edited) await save(); setPreview(true); }}>Prepare to send…</button>
+                : <button className="btn frank" disabled={!!busy} onClick={() => act('approve')}>{busy === 'approve' ? <span className="spin" /> : null}Approve{edited ? ' with edits' : ''}</button>}
               {edited && <button className="btn ghost" onClick={save}>Save draft</button>}
             </>
           )}
+          {isApp && ['pending', 'approved'].includes(item.status) && (item.job?.applyEmails ?? []).length > 0 && (
+            <button className="btn ghost" onClick={async () => {
+              const list: string[] = item.job.applyEmails;
+              const to = window.prompt(`This role asks for applications by email. Address to use (found in the posting: ${list.join(', ')}):`, list[0]);
+              if (!to) return;
+              try { const r = await api.emailApplication(item.job_id, to); toast('Email prepared. Copy it into Gmail from the slip.'); window.location.hash = `${back}/slip/${r.queued}`; } catch (e: any) { toast(e.message, true); }
+            }}>Apply by email…</button>
+          )}
+          {item.status === 'approved' && isApp && b.applyUrl && <button className="btn frank" onClick={() => setFill(true)}>Prepare application…</button>}
           {item.status === 'approved' && isApp && b.applyUrl && <a className="btn" href={b.applyUrl} target="_blank" rel="noreferrer"><Icon name="open" size={16} />Open apply page</a>}
           {item.status === 'approved' && isApp && b.pdf && <a className="btn ghost" href={`/files/${b.pdf.replace(/^output\//, '')}`} target="_blank" rel="noreferrer"><Icon name="doc" size={16} />resume.pdf</a>}
           {item.status === 'approved' && b.channel === 'linkedin' && <button className="btn" onClick={() => copyOpen(draft, b.profileUrl)}><Icon name="copy" size={16} />Copy &amp; open profile</button>}
           {item.status === 'approved' && b.channel !== 'email' && <button className="btn ghost" disabled={!!busy} onClick={() => act('done')}>{isApp ? 'Mark applied' : 'Mark sent'}</button>}
-          {item.status === 'approved' && b.channel === 'email' && <span className="muted">Creating the Gmail draft — it moves to Dispatched when ready.</span>}
           {item.status === 'done' && <span className="tag violet">Dispatched {ago(item.decided_at)}</span>}
           <span className="sp" />
           {item.status === 'pending' && <button className="btn reject" disabled={!!busy} onClick={() => act('reject')}>Reject</button>}

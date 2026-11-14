@@ -7,8 +7,8 @@
   "Could I ask you two questions about the team?" beats "Can we hop on a 30-min call?"
 - **No flattery, no "I hope this finds you well", no "I'm passionate about".**
 - **Every claim about the candidate is true** (experience library).
-- Indian context: referrals are the dominant channel at product companies; employees often have referral
-  bonuses, so a clear, low-effort referral ask (role link + job ID + resume) is welcome, not rude.
+- Where employee referrals are a normal channel (many companies pay referral bonuses), a clear, low-effort referral
+  ask (role link + job ID + resume) is welcome, not rude. Follow the norms of the candidate's country and the company's.
 
 ## Lengths
 | Message | Limit |

@@ -39,6 +39,41 @@ function wellfoundJd(html: string, id: string): string | null {
   return hit ? htmlToText(hit.description) : null;
 }
 
+/** LinkedIn leaves a closed posting up and says so on the page. UNVERIFIED: matched on that wording, not on a live closed page. */
+export const isLinkedInClosed = (html: string) => /no longer accepting applications/i.test(html);
+
+const linkedinId = (j: { url?: string | null; apply_url?: string | null }) =>
+  [j.apply_url, j.url].map((u) => urlKey(u) ?? '').find((k) => k.startsWith('linkedin:'))?.slice(9);
+
+/** Marks open LinkedIn roles whose page is gone or closed as skipped. A role can close days after it was found. Returns their ids. */
+export async function dropClosedLinkedIn(rows: { id: string; url?: string | null; apply_url?: string | null }[], log: (s: string) => void) {
+  const shut = new Set<string>();
+  let stopped = false;
+  await pool(rows, 4, async (j) => {
+    const id = linkedinId(j);
+    if (!id || stopped) return;
+    try {
+      const r = await get(`https://www.linkedin.com/jobs-guest/jobs/api/jobPosting/${id}`);
+      if (r.status === 429) { stopped = true; return; }   // rate limited: stop asking, leave the rest open
+      if (r.status === 404 || r.status === 410 || isLinkedInClosed(r.text)) {
+        shut.add(j.id);
+        setJobStatus(j.id, 'skipped', 'posting closed: LinkedIn is no longer accepting applications');
+      }
+    } catch { /* unreachable: leave it open */ }
+  });
+  if (stopped) log('LinkedIn is rate limiting: closed-role check stopped early');
+  if (shut.size) log(`${shut.size} LinkedIn role(s) no longer accepting applications, skipped`);
+  return shut;
+}
+
+/** Check every open, never-evaluated LinkedIn role. Run by the briefing and by `node os/cli.ts closed`. */
+export async function sweepClosed(log: (s: string) => void = console.log) {
+  const rows = db.prepare(`SELECT id, url, apply_url FROM jobs WHERE status = 'sourced' AND report_num IS NULL
+    AND (url LIKE '%linkedin.com%' OR apply_url LIKE '%linkedin.com%')`).all() as any[];
+  const shut = await dropClosedLinkedIn(rows, log);
+  return { checked: rows.length, closed: shut.size };
+}
+
 type Found = { text: string; source: string } | { gone: true } | null;
 
 async function fromPosting(urls: string[]): Promise<Found> {
@@ -48,6 +83,7 @@ async function fromPosting(urls: string[]): Promise<Found> {
       if (key.startsWith('linkedin:')) {
         // LinkedIn serves each posting to signed-out visitors on this endpoint.
         const r = await get(`https://www.linkedin.com/jobs-guest/jobs/api/jobPosting/${key.slice(9)}`);
+        if (isLinkedInClosed(r.text)) return { gone: true };
         const body = /show-more-less-html__markup[^>]*>([\s\S]*?)<\/div>/.exec(r.text)?.[1];
         if (body) return { text: htmlToText(body), source: 'linkedin' };
         if (r.status === 404 || r.status === 410) return { gone: true };
@@ -71,15 +107,18 @@ const SCHEMA = {
 /** Fill in full descriptions for new roles, before triage reads them. `ids` limits it to named roles. */
 export async function fillJds(log: (s: string) => void, ids?: string[], limit = 200) {
   const rows = (ids?.length
-    ? db.prepare(`SELECT id, url, apply_url, description FROM jobs WHERE id IN (${ids.map(() => '?').join(',')})`).all(...ids)
-    : db.prepare(`SELECT id, url, apply_url, description FROM jobs WHERE status = 'sourced' AND triage IS NULL AND report_num IS NULL
+    ? db.prepare(`SELECT id, url, apply_url, description, status FROM jobs WHERE id IN (${ids.map(() => '?').join(',')})`).all(...ids)
+    : db.prepare(`SELECT id, url, apply_url, description, status FROM jobs WHERE status = 'sourced' AND triage IS NULL AND report_num IS NULL
         AND COALESCE(jd_status, '') NOT IN ('full', 'missing') ORDER BY first_seen DESC LIMIT ?`).all(limit)) as any[];
   const save = db.prepare(`UPDATE jobs SET description = ?, jd_status = ?, jd_source = ?, updated_at = datetime('now') WHERE id = ?`);
   const mark = db.prepare('UPDATE jobs SET jd_status = ?, jd_source = COALESCE(jd_source, ?) WHERE id = ?');
   const keep = (j: any, text: string, source: string) => {
     if (text.length > (j.description?.length ?? 0)) { j.description = text; save.run(text, text.length >= FULL_JD ? 'full' : 'partial', source, j.id); }
   };
+  // A listing's own description can be full while the role has closed, so ask LinkedIn before spending a review on it.
+  const shut = await dropClosedLinkedIn(rows.filter((j) => j.status === 'sourced'), log);
   const need = rows.filter((j) => {
+    if (shut.has(j.id)) return false;
     if ((j.description?.length ?? 0) >= FULL_JD) { mark.run('full', 'listing', j.id); return false; }
     return true;
   });

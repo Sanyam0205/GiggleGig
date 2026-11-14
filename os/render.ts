@@ -3,6 +3,8 @@
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { dirname, join } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { browserCandidates } from './platform.ts';
 
 export interface ResumeEntry {
   title: string;               // role or degree
@@ -23,13 +25,7 @@ export interface Resume {
   sections: { title: string; kind: 'entries' | 'skills' | 'list'; entries?: ResumeEntry[]; skills?: { label: string; items: string[] }[]; items?: string[] }[];
 }
 
-const BROWSERS = [
-  process.env.CHROME_BIN,
-  '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
-  '/Applications/Brave Browser.app/Contents/MacOS/Brave Browser',
-  '/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge',
-  '/Applications/Chromium.app/Contents/MacOS/Chromium',
-].filter(Boolean) as string[];
+const BROWSERS = browserCandidates();
 
 const esc = (s = '') => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 const rich = (s = '') => esc(s).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>');
@@ -126,8 +122,8 @@ export function renderResume(jsonPath: string): { pdf: string | null; pages: num
   for (const s of [1, 0.97, 0.94, 0.91, 0.88]) {
     scale = s;
     writeFileSync(htmlPath, resumeHtml(resume, scale));
-    execFileSync(browser, ['--headless', '--disable-gpu', '--no-pdf-header-footer', `--print-to-pdf=${pdfPath}`, `file://${htmlPath}`],
-      { stdio: 'ignore', timeout: 60_000 });
+    execFileSync(browser, ['--headless', '--disable-gpu', '--no-pdf-header-footer', `--print-to-pdf=${pdfPath}`, pathToFileURL(htmlPath).href],
+      { stdio: 'ignore', timeout: 60_000, windowsHide: true });
     n = existsSync(pdfPath) ? pages(pdfPath) : 0;
     if (n <= 1) break;
   }

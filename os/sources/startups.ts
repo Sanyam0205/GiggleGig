@@ -1,5 +1,6 @@
 // Startup and remote-first boards. No keys: public JSON feeds, RSS, or the listing data embedded in public pages.
-// Each returns a location string the ingest gate can judge ("Remote, India", "Worldwide", "Remote, Europe").
+// Each returns a location string the ingest gate can judge ("Remote, Canada", "Worldwide", "Remote, Europe").
+import { expandCountryCodes } from '../locale.ts';
 import type { SearchConfig } from '../config.ts';
 import { htmlToText, toIso, type Log, type RawJob } from './types.ts';
 
@@ -149,7 +150,7 @@ export async function fetchCutshort(cfg: SearchConfig, log: Log): Promise<RawJob
     const rows = queries.map((q: any) => q.state?.data?.data?.pageData).find((p: any) => p?.jobs)?.jobs ?? [];
     return rows.map((j: any): RawJob => ({
       source: 'cutshort', company: j.companyId?.name ?? j.companyDetails?.name ?? 'Unknown', title: j.headline,
-      location: j.remoteType && j.remoteType !== 'remote_not_okay' ? `Remote, ${j.locationsText || 'India'}` : j.locationsText,
+      location: j.remoteType && j.remoteType !== 'remote_not_okay' ? ['Remote', j.locationsText].filter(Boolean).join(', ') : j.locationsText,
       remote: Boolean(j.remoteType && j.remoteType !== 'remote_not_okay'), url: j.publicUrl, applyUrl: j.publicUrl,
       description: [j.hiringForClient && 'Posted by a recruiter for a client.', j.jobFactSummary?.experience && `Experience: ${j.jobFactSummary.experience}`, j.salaryRangeText && `Salary: ${j.salaryRangeText}`, list(j.allSkills).length && `Skills: ${list(j.allSkills).join(', ')}`, htmlToText(j.sanitizedComment)].filter(Boolean).join('\n\n'),
       salaryMin: j.salaryRange?.min, salaryMax: j.salaryRange?.max, currency: j.salaryRange?.currency,
@@ -167,7 +168,7 @@ export async function fetchYCombinator(cfg: SearchConfig, log: Log): Promise<Raw
     return rows.filter((j: any) => j.role === 'eng').map((j: any): RawJob => {
       const link = `https://www.ycombinator.com${j.url}`;
       // YC abbreviates countries: "US / IN / SG / Remote", "Remote (IN)".
-      const location = String(j.location ?? '').replace(/\bIN\b/g, 'India');
+      const location = expandCountryCodes(String(j.location ?? ''));
       return {
         source: 'ycombinator', company: j.companyName, title: j.title, location, remote: /remote/i.test(location), url: link, applyUrl: link,
         description: [j.companyOneLiner, j.minExperience && `Minimum experience: ${j.minExperience}`, j.salaryRange && `Salary: ${j.salaryRange}`, j.visa && `Visa: ${j.visa}`, list(j.skills).length && `Skills: ${list(j.skills).join(', ')}`].filter(Boolean).join('\n\n'),

@@ -6,7 +6,7 @@ argument-hint: "<job-id | company> [get-interview|in-process|recovery]"
 
 # /work-product
 
-A new grad's work product proves they can think about *this* company's problems. For SWE: a teardown of a feature's likely architecture, a performance/UX audit of their web app, a small open-source contribution or prototype, or an analysis of their public API/SDK.
+A work product proves the candidate can think about *this* company's problems, at the level in their profile. For a software role: a teardown of a feature's likely architecture, a performance/UX audit of their web app, a small open-source contribution or prototype, or an analysis of their public API/SDK.
 
 1. Read the JD, company research (`/company-research` first if missing), and the experience library (to choose an angle that showcases real strengths).
 2. Pick the angle that intersects (their likely pain) × (the user's real skills). Examples:

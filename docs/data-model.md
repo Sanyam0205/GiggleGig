@@ -28,27 +28,30 @@ One row per posting.
 | `notified_at` | When a phone alert was sent ([os/notify.ts](../os/notify.ts)) |
 
 ### `job_history`
-`(job_id → jobs ON DELETE CASCADE, status, note, ts)`. One row per `setJobStatus()` call ([os/db.ts:150-154](../os/db.ts#L150-L154)).
+`(job_id → jobs ON DELETE CASCADE, status, note, ts)`. One row per `setJobStatus()` call ([os/db.ts](../os/db.ts)).
 
 ### `runs`
-One row per agent or pipeline run: `agent`, `job_id`, `status` (`running | done | failed | stopped`), `model`,
-`provider`, timing, `turns`, `cost_usd`, `summary`, `error`, `session_id`, `pid`, `owner_pid`.
+One row per agent or pipeline run: `agent`, `job_id`, `status` (`running | done | failed | stopped | needs-user`), `model`,
+`provider`, timing, `turns`, `cost_usd`, `summary`, `error`, `session_id`, `pid`, `owner_pid`, `needs` (why a
+`needs-user` run waits for the user). Runs marked `quiet` (the one-time-code read) store no text, no tool arguments and no summary.
 
 ### `events`
 `(run_id → runs ON DELETE CASCADE, ts, type, text)`. `type` is `tool | text | log | error`. Text is clipped to 4000
-chars ([os/agent.ts:61-64](../os/agent.ts#L61-L64)).
+chars ([os/agent.ts](../os/agent.ts)).
 
 ### `queue`
 Items waiting on the user: `kind`, `job_id → jobs (CASCADE)`, `contact_id → contacts (SET NULL)`, `title`, `body` (JSON),
 `status`, `due_at`, `created_at`, `decided_at`.
 
-- `kind` (schema comment): `application | referral | connection | email | followup | thank-you`. Skills also queue
-  `hiring-manager` (`.claude/skills/hiring-manager-msg/SKILL.md`). `kind` is not validated ([os/cli.ts](../os/cli.ts) `queue`).
-- `status`: `scheduled → pending → approved → done`, or `rejected`. See [workflow.md](workflow.md#approve-and-apply).
+- `kind`: one of `QUEUE_KINDS` in [os/store.ts](../os/store.ts): `application`, `referral`, `connection`, `email`, `followup`, `thank-you`,
+  `hiring-manager`. `addQueue()` refuses any other kind.
+- `status`: `scheduled → pending → approved → done`, or `rejected`. Email slips go `pending → done` when the user marks
+  them sent after sending from Gmail. An email slip's body holds `to`, `subject`, `body` and `attachments` (paths inside the
+  job's folder); `purpose: "application"` marks one prepared for a role that asks to apply by email. See [workflow.md](workflow.md#approve-and-apply).
 
 ### `contacts`
 `company`, `name`, `role`, `linkedin`, `email`, `relationship` (`cold | requested | connected | warm | referrer`),
-`last_contact_at`, `notes`. Imported LinkedIn connections start as `connected` ([os/contacts.ts:37](../os/contacts.ts#L37)).
+`last_contact_at`, `notes`. Imported LinkedIn connections start as `connected` ([os/contacts.ts](../os/contacts.ts)).
 
 ### `interviews`
 `job_id → jobs (CASCADE)`, `round`, `scheduled_at`, `calendar_id` (UNIQUE), `prep_path`, `debrief_path`, `scores` (JSON per
@@ -59,10 +62,12 @@ Key/value settings and state. Keys used in code:
 
 | Key | Purpose |
 |---|---|
-| `candidate` | `{state: none \| intake \| failed \| ready, at, error}` ([os/db.ts:184-193](../os/db.ts#L184-L193)) |
+| `candidate` | `{state: none \| intake \| failed \| ready, at, error}` ([os/db.ts](../os/db.ts)) |
 | `desk_token` | LAN token ([security.md](security.md)) |
+| `browser_profile` | Id of the active candidate's browser profile folder under `data/browser/`; deleted on every new candidate |
+| `gmail_ack` | The user confirmed the connected Gmail account belongs to the active candidate; deleted on every new candidate |
 | `ntfy_topic` | Random phone-alert topic |
-| `limits:claude`, `limits:codex` | Last rate-limit status per provider |
+| `limits:claude` | Claude's last rate-limit status |
 | `quota:jsearch:<month>` | JSearch calls used this month |
 | `engine_update` | Last engine update check |
 | `lock:<name>` | Cross-process lock holder PID |
@@ -70,11 +75,11 @@ Key/value settings and state. Keys used in code:
 
 ### `inbox_seen`
 `(thread_id PK, kind, company, job_id, summary, ts)`. Gmail threads already handled by the inbox watcher
-([os/db.ts:121](../os/db.ts#L121), [os/pipeline/inbox.ts:61](../os/pipeline/inbox.ts#L61)).
+([os/db.ts](../os/db.ts), [os/pipeline/inbox.ts](../os/pipeline/inbox.ts)).
 
 ## Statuses
 
-The 17 desk statuses, in order ([os/store.ts:10-13](../os/store.ts#L10-L13)):
+The 17 desk statuses, in order ([os/store.ts](../os/store.ts)):
 `sourced`, `evaluating`, `shortlisted`, `needs-referral`, `tailoring`, `awaiting-approval`, `approved`, `applied`,
 `referral-pending`, `referred`, `interviewing`, `offer`, `accepted`, `rejected`, `withdrawn`, `skipped`, `filtered`.
 
@@ -85,27 +90,27 @@ list; there is no transition table.
 
 | From | To | Trigger | Where |
 |---|---|---|---|
-| (new) | `sourced` / `filtered` | Ingest + prefilter | [os/pipeline/ingest.ts:155](../os/pipeline/ingest.ts#L155) |
-| `filtered` | `sourced` | Same role reappears in a location that passes | [os/pipeline/ingest.ts:140](../os/pipeline/ingest.ts#L140) |
-| `sourced` | `skipped` | Triage FAIL or SKIP | [os/engine/triage.ts:68](../os/engine/triage.ts#L68) |
-| `skipped` | `sourced` | Rescreen | [os/pipeline/rescreen.ts:19](../os/pipeline/rescreen.ts#L19) |
-| any | `evaluating` | Evaluation claims the job | [os/engine/evaluate.ts:81-97](../os/engine/evaluate.ts#L81-L97) |
-| `evaluating` | `shortlisted` / `needs-referral` / `skipped` | Report → `bucketFor()` | [os/engine/evaluate.ts:148](../os/engine/evaluate.ts#L148), [os/engine/reports.ts:42-47](../os/engine/reports.ts#L42-L47) |
-| `evaluating` | `skipped` | Worker reports a deal-breaker | [os/engine/evaluate.ts:126](../os/engine/evaluate.ts#L126) |
-| `evaluating` | `sourced` | Needs confirmation, or failure from `sourced` | [os/engine/evaluate.ts:86, 132](../os/engine/evaluate.ts#L86) |
-| `sourced` | `shortlisted` / `needs-referral` / `skipped` | Legacy scorer vs `thresholds.apply` / `skip` | [os/pipeline/score.ts:111](../os/pipeline/score.ts#L111) |
-| any | `tailoring` | Tailor starts | [os/engine/tailor.ts](../os/engine/tailor.ts), [os/pipeline/tailor.ts:66](../os/pipeline/tailor.ts#L66) |
+| (new) | `sourced` / `filtered` | Ingest + prefilter | [os/pipeline/ingest.ts](../os/pipeline/ingest.ts) |
+| `filtered` | `sourced` | Same role reappears in a location that passes | [os/pipeline/ingest.ts](../os/pipeline/ingest.ts) |
+| `sourced` | `skipped` | Triage FAIL or SKIP | [os/engine/triage.ts](../os/engine/triage.ts) |
+| `skipped` | `sourced` | Rescreen | [os/pipeline/rescreen.ts](../os/pipeline/rescreen.ts) |
+| any | `evaluating` | Evaluation claims the job | [os/engine/evaluate.ts](../os/engine/evaluate.ts) |
+| `evaluating` | `shortlisted` / `needs-referral` / `skipped` | Report → `bucketFor()` | [os/engine/evaluate.ts](../os/engine/evaluate.ts), [os/engine/reports.ts](../os/engine/reports.ts) |
+| `evaluating` | `skipped` | Worker reports a deal-breaker | [os/engine/evaluate.ts](../os/engine/evaluate.ts) |
+| `evaluating` | `sourced` | Needs confirmation, or failure from `sourced` | [os/engine/evaluate.ts](../os/engine/evaluate.ts) |
+| `sourced` | `shortlisted` / `needs-referral` / `skipped` | Legacy scorer vs `thresholds.apply` / `skip` | [os/pipeline/score.ts](../os/pipeline/score.ts) |
+| any | `tailoring` | Tailor starts | [os/engine/tailor.ts](../os/engine/tailor.ts), [os/pipeline/tailor.ts](../os/pipeline/tailor.ts) |
 | `tailoring` | `awaiting-approval` | CV rendered, slip queued | `tailorWithEngine`, `markTailored` ([os/store.ts](../os/store.ts)) |
-| `tailoring` | previous status (or `shortlisted`) | Tailor fails or is stopped | [os/server.ts:213-215](../os/server.ts#L213-L215) |
-| `evaluating` / `tailoring` (stale > 2 min, no live run) | `sourced` or `bucketFor()` | `reap()` | [os/server.ts:228-236](../os/server.ts#L228-L236) |
-| `awaiting-approval` | `approved` | Slip approved | [os/server.ts:289](../os/server.ts#L289) |
-| any (application slip) | `skipped` | Slip rejected | [os/server.ts:278](../os/server.ts#L278) |
-| any (application slip) | `applied` | Slip marked done | [os/server.ts:295](../os/server.ts#L295) |
-| any (referral slip) | `referral-pending` | Referral marked done | [os/server.ts:303](../os/server.ts#L303) |
-| `approved` / `awaiting-approval` | `applied` | Confirmation email | [os/pipeline/inbox.ts:81](../os/pipeline/inbox.ts#L81) |
-| any | `interviewing` | Interview/assessment email or calendar event | [os/pipeline/inbox.ts:78](../os/pipeline/inbox.ts#L78), [os/pipeline/calendar.ts:75](../os/pipeline/calendar.ts#L75) |
-| any | `rejected` / `offer` | Rejection / offer email | [os/pipeline/inbox.ts:75-76](../os/pipeline/inbox.ts#L75-L76) |
-| any | per `FROM_ENGINE` | Tracker sync | [os/engine/sync.ts:20-23](../os/engine/sync.ts#L20-L23) |
+| `tailoring` | previous status (or `shortlisted`) | Tailor fails or is stopped | [os/server.ts](../os/server.ts) |
+| `evaluating` / `tailoring` (stale > 2 min, no live run) | `sourced` or `bucketFor()` | `reap()` | [os/server.ts](../os/server.ts) |
+| `awaiting-approval` | `approved` | Slip approved | [os/server.ts](../os/server.ts) |
+| any (application slip) | `skipped` | Slip rejected | [os/server.ts](../os/server.ts) |
+| any (application slip) | `applied` | Slip marked done | [os/server.ts](../os/server.ts) |
+| any (referral slip) | `referral-pending` | Referral marked done | [os/server.ts](../os/server.ts) |
+| `approved` / `awaiting-approval` | `applied` | Confirmation email | [os/pipeline/inbox.ts](../os/pipeline/inbox.ts) |
+| any | `interviewing` | Interview/assessment email or calendar event | [os/pipeline/inbox.ts](../os/pipeline/inbox.ts), [os/pipeline/calendar.ts](../os/pipeline/calendar.ts) |
+| any | `rejected` / `offer` | Rejection / offer email | [os/pipeline/inbox.ts](../os/pipeline/inbox.ts) |
+| any | per `FROM_ENGINE` | Tracker sync | [os/engine/sync.ts](../os/engine/sync.ts) |
 
 `referred`, `withdrawn` and `accepted` are set only by the user or by tracker sync.
 
@@ -150,7 +155,7 @@ A tracker row whose report has no job yet is adopted as a new `jobs` row. Rows w
 ## Files
 
 ### Candidate-owned (rewritten by intake)
-The list in `CANDIDATE_FILES` ([os/reset.ts:8-15](../os/reset.ts#L8-L15)):
+The list in `CANDIDATE_FILES` ([os/reset.ts](../os/reset.ts)):
 
 - `engine-data/`: `cv.md`, `article-digest.md`, `voice-dna.md`, `config/profile.yml`, `config/cv-facts.json`,
   `modes/_profile.md`, `modes/_brief.md`, `modes/_custom.md`, `interview-prep/story-bank.md`
@@ -164,26 +169,28 @@ upload in `engine-data/inbox/`.
 
 | Path | Contents |
 |---|---|
-| `output/jobs/<id>/` | `jd.md`, `resume.json/.md/.html/.pdf`, `review.json`, `application.json`, `cover-letter.md`, `work-product.md`, `outreach.md`, `negotiation.md` ([os/server.ts:401](../os/server.ts#L401)) |
+| `output/jobs/<id>/` | `jd.md`, `resume.json/.md/.html/.pdf`, `review.json`, `application.json`, `fill-log.json` (labels only), `cover-letter.md`, `work-product.md`, `outreach.md`, `negotiation.md` ([os/server.ts](../os/server.ts)) |
 | `output/companies/`, `output/salary/`, `output/base/`, `output/linkedin-audit.md` | Skill outputs |
 | `engine-data/reports/`, `engine-data/output/`, `engine-data/jds/`, `engine-data/batch/` | Engine reports, CVs, JD captures, batch files |
 | `engine-data/data/` | `applications.md`, `pipeline.md`, `status-log.tsv`, `scan-history.tsv`, `pdf-index.tsv`, `blacklist.md` |
-| `data/` | `jobs.db`, `backups/`, `previous-candidate/`, `exports/`, `logs/` |
+| `data/` | `jobs.db`, `backups/`, `previous-candidate/`, `exports/`, `logs/`, `browser/` (per-candidate browser profiles with live sign-ins), `quarantine/`, `schedule/` (Windows) |
 
 ## What each reset clears
 
-| | Update resume (`resetProfile`, [os/reset.ts:31-35](../os/reset.ts#L31-L35)) | New candidate (`resetCandidateWorkspace`, [os/reset.ts:38-68](../os/reset.ts#L38-L68)) |
+| | Update resume (`resetProfile`, [os/reset.ts](../os/reset.ts)) | New candidate (`resetCandidateWorkspace`, [os/reset.ts](../os/reset.ts)) |
 |---|---|---|
-| Backup to `data/backups/` first | yes (server) | yes (server) |
-| Candidate files | Moved to `data/previous-candidate/<stamp>/`; `target-companies.json` and `qa-master.md` copied and kept in place | All moved to `data/previous-candidate/<stamp>/` |
+| Backup to `data/backups/` first | yes (server) | yes (server); that backup is then quarantined with the rest |
+| Candidate files | Moved to `data/previous-candidate/<stamp>/`; `target-companies.json` and `qa-master.md` copied and kept in place | All moved to `data/previous-candidate/<stamp>/`, then into quarantine |
+| `data/backups/`, `data/previous-candidate/`, `data/exports/`, `data/browser/` | Kept | Moved to `data/quarantine/<stamp>/`; "Purge previous candidate" deletes it |
 | `engine-data/inbox/` | Emptied | Removed and recreated |
 | DB: `queue`, `interviews`, `inbox_seen`, `job_history`, `jobs`, `events`, `runs`, `contacts` | Kept | Deleted (`secure_delete`, then `VACUUM`) |
-| `kv` | Kept | Only `engine_update` deleted; token, topic, quotas, limits kept |
+| `kv` | Kept | `engine_update` and `gmail_ack` deleted; token, topic, quotas, limits kept |
 | `output/jobs/`, `output/base/` | Kept | Deleted |
 | `engine-data/reports/`, `output/`, `jds/`, `batch/` | Kept | Deleted |
 | `engine-data/data/*` | Kept | Tracker, pipeline and blacklist rewritten empty; `status-log.tsv`, `scan-history.tsv`, `pdf-index.tsv` deleted |
 | `config/search.json` | Not touched by reset; search keys refreshed by `setup-context` | Same |
-| `output/companies/`, `output/salary/`, `output/linkedin-audit.md` | Kept | Kept (UNVERIFIED whether this is intended) |
+| `output/companies/`, `output/salary/`, `output/linkedin-audit.md` | Kept | Moved to quarantine |
 
-Backups keep the newest 10 `jobs-*.db` and 10 `profile-*.tgz` ([os/backup.ts:10-27](../os/backup.ts#L10-L27)). The profile
-tarball covers `engine-data`, `context`, `config/search.json` and `output/resume` (no such directory is created by tracked code).
+Backups keep the newest 10 `jobs-*.db` and 10 `profile-*.tgz` ([os/backup.ts](../os/backup.ts)). The profile
+tarball covers `engine-data`, `context` and `config/search.json`. A database that holds jobs is also copied to
+`data/backups/jobs-<time>-before-migration.db` before a migration adds a column.

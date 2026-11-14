@@ -29,14 +29,14 @@ const SCORE_SCHEMA = {
           redFlags: { type: 'array', items: { type: 'string' } },
           salary: {
             type: 'object',
-            description: 'Annual base/fixed pay. Use the posted range when present (estimated=false); otherwise estimate for this company, level and city (estimated=true). INR as full rupees (e.g. 1200000), USD for global-remote roles.',
+            description: 'Annual base/fixed pay. Use the posted range when present (estimated=false); otherwise leave min and max out: never estimate a figure the posting does not state. Full units of the posted currency (e.g. 90000), with its three-letter code.',
             properties: { min: { type: 'number' }, max: { type: 'number' }, currency: { type: 'string' }, estimated: { type: 'boolean' } },
             required: ['min', 'max', 'currency', 'estimated'],
           },
           keywords: { type: 'array', items: { type: 'string' }, description: '10–15 weighted JD keywords for tailoring' },
           eligibility: {
             type: 'array',
-            description: 'Placement-notice style checks, 4–6 items: CGPA/degree if the JD states any, years of experience vs required, the 2–3 must-have skills, location/remote, any dealbreaker. Short labels like "0–2 yrs", "Python", "Java", "Bengaluru".',
+            description: 'Eligibility checks, 4–6 items: degree or grade if the JD states any, years of experience vs required, the 2–3 must-have skills, location/remote, any dealbreaker. Short labels in the words the JD itself uses.',
             items: {
               type: 'object',
               properties: {

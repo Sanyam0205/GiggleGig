@@ -27,7 +27,7 @@ ${cfg.preferences?.experience ? `Roles asking ${cfg.preferences.experience} year
 
 1. Career sites (scrape or extract the job search results; use the site's own search or filters for the role and location when it has them):
 ${careers.map((t) => `   - ${t.name}: ${t.careersUrl}`).join('\n') || '   (none configured)'}
-2. Job platforms, by search (for example "site:<platform> <role> remote India"): ${f.platforms.join(', ')}.
+2. Job platforms, by search (for example "site:<platform> <role> <the candidate's location>"): ${f.platforms.join(', ')}.
    Open a result page only when the search snippet does not give company, title and location.
 
 Return every concrete posting: company, title, location, url (the posting page itself, never a search page, video or profile),

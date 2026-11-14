@@ -1,3 +1,4 @@
+import { money, sameCurrency } from '../locale.ts';
 import { createHash } from 'node:crypto';
 import { db } from '../db.ts';
 import type { SearchConfig } from '../config.ts';
@@ -62,25 +63,27 @@ const REMOTE_WORDS = /\b(remote|anywhere|worldwide|work from home|wfh)\b/i;
 // Stricter wording for a job description, where a bare "remote" often means "remote teams" or "remote debugging".
 const REMOTE_JD = /\b(fully remote|100% remote|remote[- ](role|position|job|first|only|work|opportunity)|work from home|wfh)\b/i;
 
-/** A posted salary as yearly INR. INR figures under 2 lakh are taken as monthly. Other currencies: unknown. */
-export function yearlyInr(v: number | undefined, currency: string | undefined, cfg: SearchConfig): number | null {
-  if (!v) return null;
-  const c = (currency || 'INR').toUpperCase();
-  if (c === 'INR') return v < 200_000 ? v * 12 : v;
-  if (c === 'USD') return v * (cfg.preferences?.usdToInr ?? 88);
-  return null;
+/** The top of a posted range, only when it is in the candidate's own currency. Any other currency, or none stated: unknown. */
+export function comparablePay(v: number | undefined, currency: string | undefined, cfg: SearchConfig): number | null {
+  return v && sameCurrency(currency, cfg.preferences?.currency) ? v : null;
 }
+
+// BeBee / beBee: a board that charges applicants. Matched on the source name and on link hosts, never on a path or the description.
+const PAY_TO_APPLY = /\bbee?bee\b/i;
+const hostOf = (u?: string) => { try { return new URL(u ?? '').hostname; } catch { return ''; } };
+export const isPayToApply = (j: RawJob) => [j.source, hostOf(j.url), hostOf(j.applyUrl)].some((s) => PAY_TO_APPLY.test(s));
 
 /** Cheap deterministic gate so the LLM only scores plausible roles. Returns a reason when filtered out. */
 export function prefilter(j: RawJob, cfg: SearchConfig): string | null {
+  if (isPayToApply(j)) return 'pay-to-apply board (BeBee)';
   const title = j.title;
   // An empty list is "not set for this candidate yet", not "nothing qualifies".
   if (cfg.titleInclude.length && !cfg.titleInclude.some((w) => word(w).test(title))) return 'title: no target keyword';
   const ex = cfg.titleExclude.find((w) => word(w).test(title));
   if (ex) return `title: excluded "${ex.trim()}"`;
   const floor = cfg.preferences?.minAnnualSalary;
-  const top = floor ? yearlyInr(j.salaryMax, j.currency, cfg) : null;
-  if (floor && top != null && top < floor) return `pay: top of range ₹${Math.round(top).toLocaleString('en-IN')} a year`;
+  const top = floor ? comparablePay(j.salaryMax, j.currency, cfg) : null;
+  if (floor && top != null && top < floor) return `pay: top of range ${money(top, j.currency, cfg.preferences?.locale)} a year`;
   if (j.postedAt) {
     const ageDays = (Date.now() - Date.parse(j.postedAt)) / 86_400_000;
     if (ageDays > cfg.maxAgeDays) return `stale: ${Math.round(ageDays)}d old`;

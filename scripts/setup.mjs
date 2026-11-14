@@ -13,7 +13,6 @@ const say = (m) => console.log(`\n▸ ${m}`);
 const warn = (m) => console.log(`  ! ${m}`);
 const run = (cmd, args, opts = {}) => spawnSync(cmd, args, { cwd: ROOT, stdio: 'inherit', ...opts });
 const quiet = (cmd, args, opts = {}) => spawnSync(cmd, args, { cwd: ROOT, encoding: 'utf8', ...opts });
-const onPath = (bin) => quiet('/usr/bin/which', [bin]).status === 0;
 
 // 1. Node
 const [major, minor] = process.versions.node.split('.').map(Number);
@@ -21,6 +20,14 @@ if (major < 23 || (major === 23 && minor < 6)) {
   console.error(`Node ${process.versions.node} is too old. Install Node 23.6 or newer (https://nodejs.org), then run this again.`);
   process.exit(1);
 }
+
+// The platform helpers are TypeScript; this Node runs them directly (checked above).
+const { isWindows, which, venvPython, pythonNames, gitBash } = await import('../os/platform.ts');
+const onPath = (bin) => Boolean(which(bin));
+// npm is a batch shim on Windows, which Node cannot start without a shell: run npm's own script with this Node instead.
+const npm = (args, opts = {}) => (process.env.npm_execpath
+  ? run(process.execPath, [process.env.npm_execpath, ...args], opts)
+  : run('npm', args, { ...opts, shell: isWindows }));
 
 // 2. The engine is a git submodule
 say('Fetching the engine (git submodule)');
@@ -31,21 +38,24 @@ if (!existsSync(join(ENGINE, 'package.json'))) {
 
 // 3. Dependencies. The engine's install also downloads the Chromium its PDF renderer uses.
 say('Installing engine dependencies (includes Chromium for PDF output; a few minutes the first time)');
-if (run('npm', ['install', '--no-audit', '--no-fund'], { cwd: ENGINE }).status !== 0) process.exit(1);
+if (npm(['install', '--no-audit', '--no-fund'], { cwd: ENGINE }).status !== 0) process.exit(1);
 say('Installing and building the desk');
-if (run('npm', ['--prefix', 'desk', 'install', '--no-audit', '--no-fund']).status !== 0) process.exit(1);
-if (run('npm', ['--prefix', 'desk', 'run', 'build']).status !== 0) process.exit(1);
+if (npm(['--prefix', 'desk', 'install', '--no-audit', '--no-fund']).status !== 0) process.exit(1);
+if (npm(['--prefix', 'desk', 'run', 'build']).status !== 0) process.exit(1);
+say('Installing the test runner');
+if (npm(['install', '--no-audit', '--no-fund']).status !== 0) warn('Could not install the test runner; `npm test` will not work until `npm install` succeeds.');
 
 // 4. Python for JobSpy (LinkedIn / Indeed / Naukri / Glassdoor / Google Jobs). Optional.
 say('Python environment for JobSpy (optional)');
-const py = ['python3.13', 'python3.12', 'python3.11', 'python3.10', 'python3'].find((b) => {
+const py = pythonNames().find((b) => {
   if (!onPath(b)) return false;
-  const v = quiet(b, ['-c', 'import sys; print(sys.version_info >= (3, 10))']);
+  const v = quiet(which(b), ['-c', 'import sys; print(sys.version_info >= (3, 10))']);
   return v.status === 0 && v.stdout.trim() === 'True';
 });
-if (!py) warn('Python 3.10+ not found. JobSpy sources are skipped; everything else works. Install Python 3.10+ and run this again.');
-else if (existsSync(join(ROOT, '.venv/bin/python'))) console.log('  .venv already present');
-else if (run(py, ['-m', 'venv', '.venv']).status !== 0 || run('.venv/bin/pip', ['install', '--quiet', '-r', 'requirements.txt']).status !== 0) {
+const venv = venvPython(ROOT);
+if (!py) warn('Python 3.10+ not found. JobSpy sources and PDF/DOCX resume uploads are skipped; everything else works. Install Python 3.10+ and run this again.');
+else if (existsSync(venv)) console.log('  .venv already present');
+else if (run(which(py), ['-m', 'venv', '.venv']).status !== 0 || run(venv, ['-m', 'pip', 'install', '--quiet', '-r', 'requirements.txt']).status !== 0) {
   warn('Could not set up the Python environment. JobSpy sources are skipped; everything else works.');
 }
 
@@ -69,9 +79,10 @@ if (init.status !== 0 && !init.stdout.includes('onboardingNeeded')) warn(`Templa
 if (existsSync(join(ROOT, '.git'))) quiet('git', ['config', 'core.hooksPath', '.githooks']);
 
 // 7. Agent CLIs
-say('Checking the agent CLIs');
-const claude = process.env.CLAUDE_BIN || (onPath('claude') ? 'claude' : null) || (existsSync(join(process.env.HOME ?? '', '.local/bin/claude')) ? 'claude' : null);
+say('Checking the agent CLI');
+const exe = isWindows ? 'claude.exe' : 'claude';
+const claude = process.env.CLAUDE_BIN || which('claude') || [join(process.env.USERPROFILE ?? process.env.HOME ?? '', '.local', 'bin', exe)].find((p) => existsSync(p));
 console.log(claude ? '  Claude Code: found' : '  ! Claude Code: NOT found. Install it (https://claude.com/claude-code) and sign in; the agents need it.');
-console.log(onPath('codex') || existsSync('/Applications/ChatGPT.app/Contents/Resources/codex-cli/bin/codex') ? '  Codex: found (optional)' : '  Codex: not found (optional)');
+if (isWindows) console.log(gitBash() ? '  Git for Windows: found' : '  ! Git for Windows: NOT found. The agents need its Git Bash; install it from https://git-scm.com/download/win.');
 
-console.log(`\n✓ Setup finished.\n\nNext:\n  npm run desk         # then open http://localhost:4321\n  On the Agents page, upload the candidate's resume. That builds the profile and starts the search.\n`);
+console.log(`\n✓ Setup finished.\n\nNext:\n  npm run desk         # then open http://localhost:4321\n  On the Profile page, upload the candidate's resume. That builds the profile; then press Search on Review.\n`);

@@ -15,11 +15,13 @@ const GROUPS: { key: string; setting: string; run: string; title: string; note: 
   } },
   { key: 'ats', setting: 'ats', run: 'ats', title: 'Company career boards', note: () => 'Checks configured company career sites and supported applicant tracking systems.' },
   { key: 'gmail', setting: 'gmailAlerts', run: 'gmail', title: 'Alert emails (Gmail)', note: (g) => `Reads job alerts from the last ${g.lookbackDays} days. Read-only; nothing is labelled or sent` },
-  { key: 'startups', setting: 'startups', run: 'startups', title: 'Startup and remote boards', note: (g) => `Wellfound, Y Combinator, Cutshort, Instahyre, Himalayas and more${g.remoteOnly ? `. Remote roles open to ${g.country} only` : ''}` },
+  { key: 'startups', setting: 'startups', run: 'startups', title: 'Startup and remote boards', note: (g) => `Wellfound, Y Combinator, Himalayas and more${g.remoteOnly ? `. Remote roles open to ${g.country} only` : ''}` },
   { key: 'remoteok', setting: 'remoteok', run: 'remoteok', title: 'RemoteOK', note: () => 'Remote roles, public feed' },
   { key: 'remotive', setting: 'remotive', run: 'remotive', title: 'Remotive', note: () => 'Remote software roles, public feed' },
   { key: 'hackernews', setting: 'hackernews', run: 'hackernews', title: 'Hacker News', note: () => 'This month’s “Who is hiring” thread' },
-  { key: 'firecrawl', setting: 'firecrawl', run: 'firecrawl', title: 'Firecrawl crawl', note: (g) => `An agent crawls career pages no adapter reads and searches LinkedIn, Naukri, Wellfound and other platforms with Firecrawl. Up to ${g.maxCalls} Firecrawl calls a run (they use Firecrawl credits).` },
+  { key: 'firecrawl', setting: 'firecrawl', run: 'firecrawl', title: 'Firecrawl crawl', note: (g) => `An agent crawls career pages no adapter reads and searches the job platforms in your settings with Firecrawl. Up to ${g.maxCalls} Firecrawl calls a run (they use Firecrawl credits).` },
+  { key: 'firecrawlApi', setting: 'firecrawlApi', run: 'firecrawlApi', title: 'Firecrawl search (your key)', note: (g) => g.key ? `Searches the web for your roles and locations. Only those words are sent. Up to ${g.maxCalls} searches a run, each using Firecrawl credits` : 'No key yet: add FIRECRAWL_API_KEY to .env to switch this on' },
+  { key: 'rendered', setting: 'rendered', run: 'rendered', title: 'Career pages that need a browser', note: (g) => g.companies ? `Opens ${Math.min(g.companies, g.maxPages)} company career pages in a hidden browser and reads their job links. Skips any page its robots.txt disallows` : 'No company is marked for this yet. Company research marks a company when its careers page only lists jobs after it loads' },
   { key: 'web', setting: 'webSearch', run: 'web', title: 'Open web search', note: () => 'An agent searches ATS pages, Wellfound and career sites the other scouts miss, and adds boards it discovers' },
 ];
 
@@ -54,7 +56,7 @@ export function Sources({ embedded = false }: { embedded?: boolean }) {
       <header className="head">
         {!embedded && <h1>Sources</h1>}
         <span className="meta">
-          {totals.found.toLocaleString('en-IN')} postings found · {totals.passed} passed the gate · {totals.matched} matched
+          {totals.found.toLocaleString()} postings found · {totals.passed} passed the gate · {totals.matched} matched
           {data.lastScout ? ` · last scout ${ago(data.lastScout.ended_at ?? data.lastScout.started_at)}` : ' · never scouted'}
         </span>
         <span className="sp" />
@@ -105,7 +107,7 @@ export function Sources({ embedded = false }: { embedded?: boolean }) {
                         <td><input type="checkbox" checked={group.sites.includes(p.key.split(':')[1])} onChange={(e) => toggleSite(p.key.split(':')[1], e.target.checked)} aria-label={`Include ${p.name}`} /></td>
                       )}
                       <td><div className="t">{p.name}</div><div className="sub">{p.how}</div></td>
-                      <td className="r num">{p.found.toLocaleString('en-IN')}</td>
+                      <td className="r num">{p.found.toLocaleString()}</td>
                       <td className="r num">{p.passed}</td>
                       <td className="r num">{p.scored}</td>
                       <td className="r num">{p.matched > 0 ? <a href={`#/matches`} onClick={() => sessionStorage.setItem('platform', p.prefix)}><b>{p.matched}</b></a> : 0}</td>

@@ -1,4 +1,5 @@
 // Sources with no API: job-alert emails (Wellfound, Weekday, LinkedIn, Otta, ...) and open web search.
+import { ALERT_SENDERS } from '../locale.ts';
 import { GMAIL_READ, runAgent } from '../agent.ts';
 import type { SearchConfig, TargetCompany } from '../config.ts';
 import { toIso, type Log, type RawJob } from './types.ts';
@@ -61,12 +62,12 @@ export async function fetchGmailAlerts(cfg: SearchConfig, log: Log): Promise<{ j
     prompt: `You are the inbox scout for a job search. Search Gmail for job-alert and recruiter emails from the last ${days} days.
 
 Run these searches (Gmail query syntax):
-- newer_than:${days}d (from:wellfound.com OR from:angel.co OR from:weekday.works OR from:jobalerts-noreply@linkedin.com OR from:jobs-noreply@linkedin.com OR from:naukri.com OR from:instahyre.com OR from:cutshort.io OR from:hirist.tech OR from:foundit.in OR from:otta.com OR from:welcometothejungle.com OR from:indeed.com OR from:glassdoor.com OR from:ycombinator.com OR from:hired.com)
+- newer_than:${days}d (${[...ALERT_SENDERS, ...(cfg.sources.gmailAlerts.senders ?? [])].map((s) => `from:${s}`).join(' OR ')})
 - newer_than:${days}d subject:(job OR role OR opportunity OR hiring OR position) -from:me
 
 From each email extract every individual job: company, title, location, remote flag, the job link, and any salary.
 Also capture recruiters reaching out about a specific role (via: "recruiter").
-Only keep software engineering roles matching: ${cfg.queries.join(', ')}.
+Only keep roles matching: ${cfg.queries.join(', ')}.
 If a link is a tracking redirect, keep it as-is; do not fetch more than 10 links.
 If a posting links to boards.greenhouse.io, jobs.lever.co, jobs.ashbyhq.com or apply.workable.com, add the board to newBoards.
 Do not modify, label, archive or send any email.`,

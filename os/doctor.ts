@@ -1,0 +1,71 @@
+// `npm run doctor`: is this machine ready to run the app? Platform checks first, then the engine's own doctor.
+// Read-only: it looks for programs and files, never at candidate data.
+import { execFileSync } from 'node:child_process';
+import { existsSync, readdirSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
+import { ENGINE_DIR } from './engine/paths.ts';
+import { engineScript } from './engine/run.ts';
+import { DESK_DIR, findClaude, findPython } from './paths.ts';
+import { browserCandidates, gitBash, PLATFORM, type Platform } from './platform.ts';
+import { backendFor } from './schedule.ts';
+
+export interface Check { name: string; ok: boolean; required: boolean; detail: string }
+
+const attempt = <T>(fn: () => T): T | null => { try { return fn(); } catch { return null; } };
+
+/** Node must run .ts files directly (23.6+) and ship node:sqlite. */
+export function nodeCheck(version = process.versions.node): Check {
+  const [major, minor] = version.split('.').map(Number);
+  const ok = major > 23 || (major === 23 && minor >= 6);
+  return { name: 'Node.js', ok, required: true, detail: ok ? version : `${version} is too old: install Node 23.6 or newer` };
+}
+
+/** Playwright comes from the engine's dependencies; its browser lives in Playwright's own cache. */
+function playwrightCheck(plat: Platform): Check {
+  const pkg = attempt(() => createRequire(join(ENGINE_DIR, 'package.json'))('playwright/package.json') as { version: string });
+  const cache = process.env.PLAYWRIGHT_BROWSERS_PATH
+    ?? (plat === 'win32' ? join(process.env.LOCALAPPDATA ?? '', 'ms-playwright') : plat === 'darwin' ? join(homedir(), 'Library/Caches/ms-playwright') : join(homedir(), '.cache/ms-playwright'));
+  const chromium = existsSync(cache) && readdirSync(cache).some((d) => d.startsWith('chromium'));
+  const chrome = browserCandidates().find((b) => existsSync(b));
+  return {
+    name: 'Playwright (from the engine)', ok: Boolean(pkg) && (chromium || Boolean(chrome)), required: false,
+    detail: !pkg ? 'not installed: run npm run setup' : `${pkg.version}; ${chromium ? 'Chromium downloaded' : 'Chromium not downloaded'}; ${chrome ? 'installed browser found' : 'no installed Chrome/Edge found'}`,
+  };
+}
+
+function longPathsCheck(): Check {
+  const out = attempt(() => execFileSync('reg', ['query', 'HKLM\\SYSTEM\\CurrentControlSet\\Control\\FileSystem', '/v', 'LongPathsEnabled'], { encoding: 'utf8', windowsHide: true }));
+  const ok = /LongPathsEnabled\s+REG_DWORD\s+0x1/i.test(out ?? '');
+  return { name: 'Windows long paths', ok, required: false, detail: ok ? 'enabled' : 'not enabled: Python packages and deep job folders can exceed 260 characters. Enable "LongPathsEnabled" (Windows settings → For developers, or Group Policy).' };
+}
+
+export async function platformChecks(plat: Platform = PLATFORM): Promise<Check[]> {
+  const claude = attempt(findClaude);
+  const python = findPython();
+  const sqlite = await import('node:sqlite').then(() => true, () => false);
+  const checks: Check[] = [
+    nodeCheck(),
+    { name: 'SQLite (node:sqlite)', ok: sqlite, required: true, detail: sqlite ? 'built in' : 'missing from this Node build' },
+    { name: 'Claude Code', ok: Boolean(claude), required: true, detail: claude ?? 'not found: install it and sign in, or set CLAUDE_BIN' },
+    { name: 'Python 3.10+', ok: Boolean(python), required: false, detail: python ?? 'not found: JobSpy sources and PDF/DOCX resume uploads are skipped' },
+    { name: 'Desk built', ok: existsSync(join(DESK_DIR, 'dist', 'index.html')), required: true, detail: existsSync(join(DESK_DIR, 'dist', 'index.html')) ? 'desk/dist' : 'run npm run desk:build' },
+    { name: 'Engine', ok: existsSync(join(ENGINE_DIR, 'package.json')), required: true, detail: existsSync(join(ENGINE_DIR, 'package.json')) ? 'present' : 'missing: run npm run setup' },
+    playwrightCheck(plat),
+    { name: 'Scheduler', ok: true, required: false, detail: backendFor(plat).name === 'none' ? 'none on this system (run the desk and briefing yourself)' : backendFor(plat).name },
+  ];
+  if (plat === 'win32') {
+    const bash = gitBash();
+    // The agents' permission rules are written for Bash. Without Git Bash, Claude Code falls back to PowerShell and they cannot run the app's CLI.
+    checks.push({ name: 'Git for Windows (Git Bash)', ok: Boolean(bash), required: true, detail: bash ?? 'not found: install Git for Windows; agent runs need its Git Bash' });
+    checks.push(longPathsCheck());
+  }
+  return checks;
+}
+
+export async function doctor() {
+  const platform = await platformChecks();
+  const engine = existsSync(join(ENGINE_DIR, 'doctor.mjs')) ? (await engineScript('doctor.mjs', ['--json'], { timeoutMs: 60_000 })).json ?? null : null;
+  return { ok: platform.every((c) => c.ok || !c.required), platform: PLATFORM, checks: platform, engine };
+}

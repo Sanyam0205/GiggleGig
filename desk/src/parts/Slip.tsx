@@ -28,7 +28,6 @@ export function Slip({ q, base }: { q: QueueItem; base: string }) {
       if (action === 'approve') {
         setFreshStamp(true);
         if (isApp && q.body?.applyUrl) toast('Approved. Open the apply page when you are ready.');
-        else if (q.body?.channel === 'email') toast('Approved. Creating the Gmail draft…');
         else toast('Approved.');
       }
       if (action === 'reject') toast('Rejected. It will not be sent.');
@@ -74,9 +73,11 @@ export function Slip({ q, base }: { q: QueueItem; base: string }) {
           <>
             <div className="row">
               <button className="btn ghost small" onClick={open}>{isApp ? 'Review' : 'Edit'}</button>
-              <button className="btn frank" disabled={!!busy} onClick={() => act('approve')}>
-                {busy === 'approve' ? <span className="spin" /> : null}Approve
-              </button>
+              {q.body?.channel === 'email'
+                ? <button className="btn frank" onClick={open}>Prepare to send</button>
+                : <button className="btn frank" disabled={!!busy} onClick={() => act('approve')}>
+                  {busy === 'approve' ? <span className="spin" /> : null}Approve
+                </button>}
             </div>
             <button className="btn reject small" disabled={!!busy} onClick={() => act('reject')}>Reject</button>
           </>

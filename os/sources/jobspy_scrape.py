@@ -35,7 +35,8 @@ def main():
                     google_search_term=google_term,
                     location=location,
                     is_remote=remote_only or location.lower() == "remote",
-                    country_indeed=args.get("country", "India"),
+                    # Indeed and Glassdoor need a country; with none set in the profile, the library's own default applies.
+                    **({"country_indeed": args["country"]} if args.get("country") else {}),
                     results_wanted=args["resultsPerQuery"],
                     hours_old=args["hoursOld"],
                     linkedin_fetch_description=True,

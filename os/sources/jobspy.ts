@@ -9,7 +9,7 @@ import { toIso, type Log, type RawJob } from './types.ts';
 export async function fetchJobSpy(cfg: SearchConfig, log: Log, onBatch: (jobs: RawJob[]) => void): Promise<RawJob[]> {
   const python = findPython();
   if (!python) {
-    log('JobSpy skipped: no Python ≥ 3.10. Run: python3.10 -m venv .venv && .venv/bin/pip install python-jobspy');
+    log('JobSpy skipped: no Python ≥ 3.10 found. Install Python 3.10+, then run: npm run setup');
     return [];
   }
   const { sites, locations, country, resultsPerQuery, hoursOld } = cfg.sources.jobspy;
@@ -26,7 +26,7 @@ export async function fetchJobSpy(cfg: SearchConfig, log: Log, onBatch: (jobs: R
       if (jobs.length) onBatch(jobs);
       jobs = [];
     };
-    const child = spawn(python, ['-I', script, args], { stdio: ['ignore', 'pipe', 'pipe'] });
+    const child = spawn(python, ['-I', script, args], { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
     let stderr = '';
     createInterface({ input: child.stdout }).on('line', (line) => {
       try {

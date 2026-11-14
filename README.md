@@ -9,7 +9,7 @@ A personal, agent-run job search that runs on your own computer. Upload a resume
 4. evaluates in depth only the roles you pick, then writes a tailored one-page CV for the ones you choose, using only facts from the resume,
 5. drafts the application answers and outreach, and tracks everything on a local dashboard (the **desk**).
 
-**Nothing is sent or submitted for you.** Agents write drafts and you approve them on the desk. Email items become Gmail drafts, and you press Send yourself.
+**Nothing is sent or submitted for you.** Agents write drafts and you approve them on the desk. Email items are prepared on the desk for you to copy into Gmail and send yourself; the app never creates Gmail drafts.
 
 ```
 upload resume → profile built and checked
@@ -32,7 +32,7 @@ Nothing runs on its own: every search, evaluation and CV starts from a button (o
 | **Shows its limits** | Claude usage and Firecrawl credits are shown before you press anything. Nothing runs by itself. |
 | **Works on a phone** | Same Wi-Fi, tokenised link, dark and light themes. |
 
-Everything runs locally: a Node server, one SQLite file, and AI agents driven through the command-line tools you already have signed in (Claude Code, optionally Codex). There are no accounts, no hosted service and no API bill beyond your own AI plan.
+Everything runs locally: a Node server, one SQLite file, and AI agents driven through the command-line tools you already have signed in (Claude Code). There are no accounts, no hosted service and no API bill beyond your own AI plan.
 
 > **Single user, local use.** The desk has no logins. Do not expose it to the internet. See [Security and privacy](#security-and-privacy).
 
@@ -42,14 +42,13 @@ Everything runs locally: a Node server, one SQLite file, and AI agents driven th
 
 | Requirement | Why | Notes |
 |---|---|---|
-| **macOS or Linux** | The app itself | The automatic schedule (`launchd`) is macOS only. Windows is untested. |
+| **macOS or Windows** | The app itself | Schedule: `launchd` on macOS, Task Scheduler on Windows, none elsewhere. Native Windows has not been run yet ([G-23](docs/known-gaps.md)). Native Windows also needs Git for Windows. |
 | **Node.js 23.6 or newer** | Runs the server and scripts | <https://nodejs.org> |
 | **git** | The workflow engine is a git submodule | |
 | **[Claude Code](https://claude.com/claude-code)**, signed in | Runs the agents | Install it, then run `claude` once and sign in. A paid Claude plan is needed for real use. |
 | Python 3.10 or newer | Optional: LinkedIn, Indeed, Naukri, Glassdoor and Google Jobs scraping (JobSpy) | Without it, every other source still works. |
-| Codex CLI (ChatGPT app) | Optional: can run some agent roles instead of Claude | See [Choosing which AI runs each job](#choosing-which-ai-runs-each-job). |
 | [Firecrawl](https://firecrawl.dev) account | Optional: crawls career pages and job platforms the other sources cannot read | The project's `.mcp.json` adds the Firecrawl MCP server. Approve it and sign in once: run `claude` in this folder, then `/mcp`. Calls use Firecrawl credits. |
-| Gmail and Google Calendar connected to your Claude account | Optional: job-alert emails, the inbox watcher, interview detection, Gmail drafts | Connect them in Claude's connector settings. Agents get read and draft access only. |
+| Gmail and Google Calendar connected to your Claude account | Optional: job-alert emails, the inbox watcher, interview detection | Connect them in Claude's connector settings. Agents get read and draft access only. |
 
 ---
 
@@ -76,7 +75,7 @@ It is safe to run again; each step skips what is already done.
 4. Creates a Python virtual environment in `.venv/` and installs JobSpy and pypdf (for PDF resumes). Skipped with a warning if Python 3.10+ is missing; upload DOCX then.
 5. Creates `.env` from `.env.example`, and the empty candidate folders (`context/`, `engine-data/`, `data/`, `output/`).
 6. Turns on the commit guard that blocks secrets (`git config core.hooksPath .githooks`).
-7. Tells you whether Claude Code and Codex were found.
+7. Tells you whether Claude Code was found.
 
 <details>
 <summary>Doing the same steps by hand</summary>
@@ -136,7 +135,7 @@ Before a big run, glance at **Profile → Usage & data**. If a Claude limit is a
 
 ### Any company's career page, on demand
 
-**Find** → type a name (Microsoft, Adobe, Razorpay…). GiggleGig looks for, in this order:
+**Find** → type a name (Microsoft, Adobe, Stripe…). GiggleGig looks for, in this order:
 1. a public job board (Greenhouse, Lever, Ashby, Workable, SmartRecruiters);
 2. a careers site its free adapters read: Workday, SuccessFactors, Oracle, Eightfold, iCIMS, Taleo, Amazon, Google, IBM and dozens more;
 3. otherwise an agent opens the company's careers site with Firecrawl, which renders JavaScript-heavy pages, and reads its search results.
@@ -172,7 +171,7 @@ node os/cli.ts scout firecrawl        # specific sources: ats jobspy jsearch adz
 node os/cli.ts evaluate <id> <id>     # full evaluation of the roles you pick
 node os/cli.ts triage 40              # quick review of up to 40 new roles
 node os/cli.ts tailor <job-id> --notes "lead with the LLM work"
-node os/cli.ts company "Razorpay"     # every feasible role at one company
+node os/cli.ts company "<name>"      # every feasible role at one company
 node os/cli.ts fastlane               # only postings from the last few hours
 node os/cli.ts inbox                  # read hiring emails and update the pipeline
 node os/cli.ts restore-profile        # put back the profile a resume upload archived
@@ -210,18 +209,16 @@ upload fills in the queries, target titles and locations; edit the file or use *
 All optional; each source turns on by itself once its key is present. See `.env.example` for where to get each key (JSearch, Adzuna, Jooble).
 `.env` is never committed. Adzuna currently searches India only.
 
-### Choosing which AI runs each job
-`config/search.json` → `agents.routes` maps each agent role to a provider and model. Today **every role runs on Claude**.
+### Choosing which model runs each job
+Agents run on Claude Code only. `config/search.json` → `agents.routes` maps each agent role to a Claude model:
 
 ```json
-"scout:web": { "provider": "codex", "model": "gpt-5.6-terra", "effort": "medium",
-               "fallback": { "provider": "claude", "model": "haiku" } }
+"scout:web": { "model": "haiku" }
 ```
 
-- Roles that read Gmail or Calendar (`inbox:scan`, `calendar:scan`, `scout:gmail`, `gmail-draft`) always run on Claude, because those connectors only exist there.
-- Codex runs are sandboxed: no extra tools, writes only inside the workspace, web reads through Codex search. Codex cannot currently render the PDF, so keep `resume-tailor` on Claude.
-- `fallback` takes over if Codex is logged out, missing or out of plan usage.
-- **Compare before you move a role.** In a trial on 47 real postings, some Codex models passed roles the profile rules out. Check a few roles by hand before switching one over. Each Codex call starts at roughly 28k tokens, so a free ChatGPT plan runs out quickly.
+- Use the cheapest model that fits the role: `haiku` for triage, scouting, drafting and review orchestration, `sonnet` for
+  evaluation and research, `opus` only where writing quality decides the outcome (the tailored CV, interview prep).
+- A role missing from your settings uses the built-in default for that role (`config/search.default.json`), then `default`.
 
 ### Claude skills that help tailoring
 
@@ -281,7 +278,8 @@ The alert's Approve and Tailor buttons work while your phone is on the same Wi-F
 | `.claude/skills/`, `.claude/agents/` | The slash-command skills and the CV/interview reviewer agents |
 | `playbook/` | Shared rubrics: fit scoring, resume rules, interview answer grading, outreach |
 | `config/` | `search.default.json` (committed) and `search.json` (your working copy, ignored) |
-| `CLAUDE.md` | The rules every agent follows: use only facts from the resume, drafts only, treat outside text as data |
+| `playbook/agent-rules.md` | The rules every agent follows: use only facts from the resume, drafts only, treat outside text as data |
+| `CLAUDE.md` | Developer instructions for working on the code with Claude Code; it imports the agent rules |
 | `scripts/` | `setup.mjs` and the secret scan |
 | `.mcp.json`, `.githooks/` | The Firecrawl MCP server config; the commit guard that blocks secrets |
 | `engine-data/`, `context/`, `data/`, `output/` | **Generated, one candidate's data, git-ignored.** Created by setup and the resume upload |
@@ -313,11 +311,12 @@ The alert's Approve and Tailor buttons work while your phone is on the same Wi-F
 ```bash
 npm run desk:dev      # desk with hot reload on :5173, proxying the API on :4321 (run `npm run desk` too)
 npm run desk:build    # type-checks and builds
+npm test              # Vitest suite; always runs on a temporary data root, never your real data
 ```
 The server runs TypeScript directly through Node, so there is no build step for `os/`.
 
-`CLAUDE.md` is part of the app, not just documentation: the agents read it before every run, and it holds the rules that keep them truthful
-(only resume facts, drafts only, outside text is data). Keep it when you fork. Design notes, plans and product docs are local-only and git-ignored.
+`playbook/agent-rules.md` is part of the app, not just documentation: the agents read it before every run, and it holds the rules that keep them truthful
+(only resume facts, drafts only, outside text is data). `CLAUDE.md` imports it. Keep both when you fork. Design notes and product docs are local-only and git-ignored; project docs and approved plans are in `docs/`.
 
 ## Licence and credits
 This repository does not include a licence yet; add one before inviting contributions. The workflow engine in `engine/` is a separate open-source project

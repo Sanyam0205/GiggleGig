@@ -9,9 +9,9 @@ import { ClassifiedList } from '../parts/Classified';
 /** What needs you now: CVs waiting for sign-off, roles that are being worked on, the newest strong matches, what is due. */
 export function Today({ data }: { data: TodayData | null }) {
   const toast = useToast();
-  const dateline = new Date().toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long' });
+  const dateline = new Date().toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' });
   if (!data) return <header className="head"><h1>Today</h1><span className="meta">{dateline}</span></header>;
-  const open = data.queue.filter((q) => q.status === 'pending' || q.status === 'approved');
+  const open = data.queue.filter((q) => ['pending', 'approved'].includes(q.status));
   async function search() {
     try { await api.start('scout'); toast('Searching every source. Roles appear on Review as each finishes.'); } catch (e: any) { toast(e.message, true); }
   }
@@ -28,6 +28,20 @@ export function Today({ data }: { data: TodayData | null }) {
       </header>
       <div className="today-grid">
         <div className="today-main">
+          {(data.needsYou ?? []).length > 0 && (
+            <section className="notice" aria-label="Stopped, needs you" style={{ marginBottom: 14 }}>
+              <h2 className="section" style={{ marginTop: 0 }}>Stopped, needs you</h2>
+              <ul className="plain">
+                {data.needsYou!.map((n) => (
+                  <li key={n.id} style={{ marginBottom: 6 }}>
+                    <b>{n.agent === 'assisted-fill' ? 'Application fill' : n.agent}</b>: {n.needs}{' '}
+                    {n.job_id && <a href={`#/today/job/${n.job_id}`}>Open the role</a>}{' '}
+                    <button className="btn ghost small" onClick={async () => { await api.dismissRun(n.id); toast('Dismissed.'); }}>Done</button>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
           <InProgress jobs={data.recent ?? []} />
           <h2 className="section">Waiting for you<span className="c">CVs and messages ready for your sign-off; nothing leaves without it</span></h2>
           {open.length === 0
@@ -51,7 +65,7 @@ export function Today({ data }: { data: TodayData | null }) {
               {data.interviews.map((i) => (
                 <div key={i.id} className="li">
                   <span><b>{i.company ?? 'Interview'}</b> · {i.round ?? 'round'}</span>
-                  <span className="mono">{i.scheduled_at ? new Date(i.scheduled_at).toLocaleString('en-IN', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : ''}</span>
+                  <span className="mono">{i.scheduled_at ? new Date(i.scheduled_at).toLocaleString(undefined, { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : ''}</span>
                 </div>
               ))}
             </div>

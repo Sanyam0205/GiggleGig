@@ -4,6 +4,7 @@ import { GMAIL_READ, runAgent, startRun } from '../agent.ts';
 import { loadSearch } from '../config.ts';
 import { push } from '../notify.ts';
 import { normCompany } from './ingest.ts';
+import { GMAIL_NOT_CONFIRMED, gmailAcknowledged } from '../store.ts';
 
 const SCHEMA = {
   type: 'object',
@@ -37,6 +38,7 @@ export function watchInbox() {
 async function watchNow() {
   const cfg = loadSearch();
   if (!cfg.inbox.enabled) return { skipped: 'inbox watcher is off' };
+  if (!gmailAcknowledged().acknowledged) return { skipped: GMAIL_NOT_CONFIRMED };
   const run = startRun('inbox');
   const companies = (db.prepare(`SELECT DISTINCT company FROM jobs WHERE status IN (${ACTIVE.map(() => '?').join(',')})`).all(...ACTIVE) as any[])
     .map((r) => r.company);

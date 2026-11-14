@@ -1,7 +1,8 @@
 import { DatabaseSync } from 'node:sqlite';
 import { existsSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { DATA_DIR, DB_PATH, ROOT } from './paths.ts';
+import { DATA_DIR, DATA_ROOT, DB_PATH } from './paths.ts';
+import { pidAlive } from './platform.ts';
 
 mkdirSync(DATA_DIR, { recursive: true });
 
@@ -48,7 +49,7 @@ CREATE TABLE IF NOT EXISTS runs (
   id          INTEGER PRIMARY KEY,
   agent       TEXT NOT NULL,                -- scout:gmail, scorer, resume-tailor, ...
   job_id      TEXT,
-  status      TEXT NOT NULL DEFAULT 'running', -- running | done | failed | stopped
+  status      TEXT NOT NULL DEFAULT 'running', -- running | done | failed | stopped | needs-user
   model       TEXT,
   started_at  TEXT NOT NULL DEFAULT (datetime('now')),
   ended_at    TEXT,
@@ -115,8 +116,8 @@ CREATE TABLE IF NOT EXISTS kv (
 );
 `);
 
-// Columns added after the first schema; ALTER fails harmlessly when they already exist.
-for (const sql of ['ALTER TABLE queue ADD COLUMN due_at TEXT', 'ALTER TABLE runs ADD COLUMN pid INTEGER', 'ALTER TABLE runs ADD COLUMN owner_pid INTEGER',
+// Columns added after the first schema. A database that holds jobs is copied to data/backups/ before any column is added.
+const MIGRATIONS = ['ALTER TABLE queue ADD COLUMN due_at TEXT', 'ALTER TABLE runs ADD COLUMN pid INTEGER', 'ALTER TABLE runs ADD COLUMN owner_pid INTEGER',
   'ALTER TABLE jobs ADD COLUMN notified_at TEXT',
   `CREATE TABLE IF NOT EXISTS inbox_seen (thread_id TEXT PRIMARY KEY, kind TEXT, company TEXT, job_id TEXT, summary TEXT, ts TEXT NOT NULL DEFAULT (datetime('now')))`,
   'CREATE INDEX IF NOT EXISTS contacts_company ON contacts(company)',
@@ -140,7 +141,22 @@ for (const sql of ['ALTER TABLE queue ADD COLUMN due_at TEXT', 'ALTER TABLE runs
   'CREATE INDEX IF NOT EXISTS jobs_url_key ON jobs(url_key)',
   // Whether the full job description was found before review: full | partial | missing, and where it came from.
   'ALTER TABLE jobs ADD COLUMN jd_status TEXT',
-  'ALTER TABLE jobs ADD COLUMN jd_source TEXT']) {
+  'ALTER TABLE jobs ADD COLUMN jd_source TEXT',
+  // Why a run stopped and waits for the user (status needs-user): a CAPTCHA, a sign-in, the review page.
+  'ALTER TABLE runs ADD COLUMN needs TEXT'];
+
+const hasColumn = (table: string, column: string) => (db.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[]).some((c) => c.name === column);
+const pending = MIGRATIONS.filter((sql) => {
+  const m = /^ALTER TABLE (\w+) ADD COLUMN (\w+)/.exec(sql);
+  return m ? !hasColumn(m[1], m[2]) : false;
+});
+if (pending.length && (db.prepare('SELECT COUNT(*) n FROM jobs').get() as { n: number }).n > 0) {
+  const dir = join(DATA_DIR, 'backups');
+  mkdirSync(dir, { recursive: true });
+  const file = join(dir, `jobs-${new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19)}-before-migration.db`);
+  db.exec(`VACUUM INTO '${file.replace(/'/g, "''")}'`);
+}
+for (const sql of MIGRATIONS) {
   try { db.exec(sql); } catch { /* already migrated */ }
 }
 
@@ -162,7 +178,6 @@ export function kvSet(key: string, value: string) {
   db.prepare('INSERT INTO kv (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value').run(key, value);
 }
 
-const pidAlive = (pid: number) => { try { process.kill(pid, 0); return true; } catch { return false; } };
 
 /**
  * Scheduled pipelines overlap (briefing, fast lane, scout, watch, desk buttons all run as separate processes).
@@ -184,7 +199,7 @@ export type CandidateState = { state: 'none' | 'intake' | 'failed' | 'ready'; at
 export function candidateState(): CandidateState {
   const raw = kvGet('candidate');
   if (raw) return JSON.parse(raw);
-  return existsSync(join(ROOT, 'engine-data/cv.md')) ? { state: 'ready', at: '' } : { state: 'none', at: '' };
+  return existsSync(join(DATA_ROOT, 'engine-data/cv.md')) ? { state: 'ready', at: '' } : { state: 'none', at: '' };
 }
 
 export function setCandidateState(state: CandidateState['state'], error?: string) {

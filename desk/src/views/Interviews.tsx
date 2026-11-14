@@ -22,7 +22,7 @@ export function Interviews({ embedded = false }: { embedded?: boolean }) {
           {data?.upcoming.map((i) => (
             <div key={i.id} className="li">
               <span><b>{i.company ?? '—'}</b> · {i.round}{i.prep_path ? <> · <a href={`/files/${i.prep_path.replace(/^output\//, '')}`} target="_blank" rel="noreferrer">prep</a></> : null}</span>
-              <span className="mono">{i.scheduled_at ? new Date(i.scheduled_at).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : ''}</span>
+              <span className="mono">{i.scheduled_at ? new Date(i.scheduled_at).toLocaleString(undefined, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : ''}</span>
             </div>
           ))}
         </div>

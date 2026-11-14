@@ -1,6 +1,6 @@
 ---
-name: career-ops
-description: Run any career-ops mode from this project — ofertas (compare offers), training, project, upskill, titles, interview-redflag, expand, add, retro, outcome, scan, pipeline, triage, deep, latex, text, ats, master-profile, intake and the rest — against your engine-data/ profile and tracker.
+name: the engine
+description: Run any engine mode from this project — ofertas (compare offers), training, project, upskill, titles, interview-redflag, expand, add, retro, outcome, scan, pipeline, triage, deep, latex, text, ats, master-profile, intake and the rest — against your engine-data/ profile and tracker.
 argument-hint: "<mode> [args]"
 ---
 

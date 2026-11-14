@@ -9,7 +9,7 @@ Grade every answer 1–5 on each law. An answer is strong at 12+/15 with no law 
 | **Skill demonstration** | The answer proves the competency the question probes (ownership, debugging depth, trade-off thinking, communication). Says "I", not just "we". | Describes the situation but never shows what *you* did or thought. |
 
 ## Question types (SWE)
-`dsa-coding` · `system-design` (lite for new grads: design a URL shortener / rate limiter / chat) · `cs-fundamentals`
+`dsa-coding` · `system-design` (scaled to the candidate's level: lighter for early-career roles) · `cs-fundamentals`
 (OS, DBMS, networks, OOP) · `project-deep-dive` · `behavioral` · `debugging` · `culture-motivation` · `hr-logistics`
 
 ## Rewrite rules

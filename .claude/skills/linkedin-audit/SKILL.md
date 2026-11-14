@@ -10,7 +10,7 @@ argument-hint: "[LinkedIn URL or pasted profile text]"
 2. Aggregate keywords from the last 30 shortlisted jobs: `node os/cli.ts keywords --status shortlisted,awaiting-approval,applied --limit 30`.
 3. Audit, each with **Before → After** and why:
    - **Headline** (≤ 220 chars): role + stack + strongest proof, recruiter-search keywords first ("Software Engineer | Go, Kafka, Postgres | Built X used by Y").
-   - **About**: 3 short paragraphs — what you build, proof, what you're looking for (with "open to SDE-1 roles in Bengaluru/remote").
+   - **About**: 3 short paragraphs — what you build, proof, what you're looking for (with the target titles and locations from the career plan, in the candidate's own words).
    - **Experience/Projects**: bullets aligned to the library, with numbers.
    - **Skills**: top 5 pinned = most frequent JD keywords with real evidence.
    - **Featured**: best project, work products, a technical post.

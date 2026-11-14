@@ -1,6 +1,6 @@
 // Reads engine evaluation reports (reports/NNN-company-date.md) into the fields the desk shows.
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { db } from '../db.ts';
 import { ENGINE_FILES, yaml } from './paths.ts';
 
@@ -25,7 +25,7 @@ export function reportPath(num: string) {
 
 export function parseReport(path: string): ParsedReport {
   const markdown = readFileSync(path, 'utf8');
-  const num = (/(\d{3,})-/.exec(path.split('/').pop() ?? '')?.[1]) ?? '';
+  const num = (/(\d{3,})-/.exec(basename(path))?.[1]) ?? '';
   const header: Record<string, string> = {};
   for (const m of markdown.slice(0, 3000).matchAll(/^\*\*([A-Za-z ]+):\*\*\s*(.+)$/gm)) header[m[1].trim().toLowerCase()] = m[2].trim();
   const block = /## Machine Summary\s+```ya?ml\n([\s\S]*?)```/.exec(markdown)?.[1];

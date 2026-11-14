@@ -1,3 +1,4 @@
+import { GMAIL_NOT_CONFIRMED, gmailAcknowledged } from '../store.ts';
 import { readFileSync, writeFileSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { startRun } from '../agent.ts';
@@ -10,6 +11,8 @@ import { fetchJobSpy } from '../sources/jobspy.ts';
 import { STARTUP_BOARDS } from '../sources/startups.ts';
 import { fetchGmailAlerts, fetchWebSearch } from '../sources/agents.ts';
 import { fetchFirecrawl } from '../sources/firecrawl.ts';
+import { fetchFirecrawlApi } from '../sources/firecrawl-api.ts';
+import { fetchRendered } from '../sources/rendered.ts';
 import { fetchAdzuna, fetchJooble, fetchJSearch } from '../sources/apis.ts';
 import type { RawJob } from '../sources/types.ts';
 import { ingest, normCompany, type IngestStats } from './ingest.ts';
@@ -66,12 +69,15 @@ export async function scout(only?: string[], o: ScoutOverrides = {}) {
   if (src.startups?.enabled && on('startups')) {
     for (const name of src.startups.boards) if (STARTUP_BOARDS[name]) guard(name, STARTUP_BOARDS[name](cfg, run.log));
   }
-  if (src.gmailAlerts.enabled && on('gmail')) {
+  if (src.gmailAlerts.enabled && on('gmail') && !gmailAcknowledged().acknowledged) run.log(`Gmail alerts skipped. ${GMAIL_NOT_CONFIRMED}`);
+  else if (src.gmailAlerts.enabled && on('gmail')) {
     guard('gmail', fetchGmailAlerts(cfg, run.log).then((r) => (addBoards(r.boards, run.log), r.jobs)));
   }
   if (src.firecrawl?.enabled && on('firecrawl')) {
     guard('firecrawl', fetchFirecrawl(cfg, targets, run.log).then((r) => (addBoards(r.boards, run.log), r.jobs)));
   }
+  if (src.rendered?.enabled && on('rendered')) guard('rendered', fetchRendered(cfg, targets, run.log));
+  if (src.firecrawlApi?.enabled && on('firecrawlApi')) guard('firecrawlApi', fetchFirecrawlApi(cfg, run.log));
   if (src.webSearch.enabled && on('web')) {
     guard('web', fetchWebSearch(cfg, targets, run.log).then((r) => (addBoards(r.boards, run.log), r.jobs)));
   }

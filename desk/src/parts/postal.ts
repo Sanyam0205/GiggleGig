@@ -50,7 +50,7 @@ export function mostUrgent(queue: QueueItem[]): QueueItem | null {
 export const fmtClock = (s?: string | null) => {
   if (!s) return '';
   const d = new Date(s.replace(' ', 'T') + 'Z');
-  return d.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', hour12: false });
+  return d.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit', hour12: false });
 };
 
 export const fmtStampDate = (s?: string | null) => {

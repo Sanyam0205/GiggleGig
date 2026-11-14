@@ -28,7 +28,7 @@ export function Find({ company }: { company?: string }) {
             <tbody>
               {found.map((p) => (
                 <tr key={p.key}><td><div className="t">{p.name}</div><div className="sub">{p.how}</div></td>
-                  <td className="r">{p.found.toLocaleString('en-IN')}</td><td className="r">{p.passed}</td><td className="r">{p.matched ? <b>{p.matched}</b> : 0}</td>
+                  <td className="r">{p.found.toLocaleString()}</td><td className="r">{p.passed}</td><td className="r">{p.matched ? <b>{p.matched}</b> : 0}</td>
                   <td className="r sub hide-sm">{p.lastSeen ? ago(p.lastSeen) : '—'}</td></tr>
               ))}
             </tbody>

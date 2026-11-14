@@ -1,6 +1,6 @@
-# Running a career-ops mode from this project
+# Running an engine mode from this project
 
-career-ops is embedded at `engine/career-ops` (system layer, pinned release) with its user layer in `engine-data/`.
+The engine is embedded at `engine/career-ops` (system layer, pinned release) with its user layer in `engine-data/`.
 A wrapper skill in `.claude/skills/` runs one of its modes like this:
 
 1. **Read the rules first:** `engine/career-ops/AGENTS.md` (Data Contract, Source-of-Truth Boundary, Untrusted External
@@ -17,4 +17,5 @@ A wrapper skill in `.claude/skills/` runs one of its modes like this:
    `node os/cli.ts queue <kind> <job-id|-> "<title>" <file.json>`. Status changes go through
    `cd engine/career-ops && node set-status.mjs --report <N> <State> --note "…"`; the desk mirrors the tracker within 30 s.
    Find a job's desk id and report number with `node os/cli.ts find "<company>"`.
-6. **Unattended** (run from the desk or scheduler): don't ask questions, note assumptions in the output, never submit.
+6. **Rules:** `playbook/agent-rules.md` applies to every mode, attended or not.
+7. **Unattended** (run from the desk or scheduler): don't ask questions, note assumptions in the output, never submit.

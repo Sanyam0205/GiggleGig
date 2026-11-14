@@ -18,7 +18,11 @@
     "schedule:install": "node os/cli.ts schedule install",
     "schedule:uninstall": "node os/cli.ts schedule uninstall",
     "os": "node os/cli.ts",
-    "doctor": "node os/cli.ts engine doctor",
-    "secret-scan": "node scripts/secret-scan.mjs --staged"
+    "doctor": "node os/cli.ts doctor",
+    "secret-scan": "node scripts/secret-scan.mjs --staged",
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "vitest": "^5.1.0"
   }
 }

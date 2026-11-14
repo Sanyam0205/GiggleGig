@@ -2,7 +2,7 @@
 import { mkdirSync, writeFileSync, existsSync, readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { join } from 'node:path';
-import { db, setJobStatus } from './db.ts';
+import { db, kvGet, kvSet, setJobStatus } from './db.ts';
 import { JOBS_OUT } from './paths.ts';
 import { renderResume } from './render.ts';
 import { alertSlip } from './notify.ts';
@@ -61,7 +61,11 @@ export function addManualJob(url: string, description: string, company = 'Unknow
   return id;
 }
 
+/** Every kind of slip the desk knows how to show. `cli queue` refuses anything else. */
+export const QUEUE_KINDS = ['application', 'referral', 'connection', 'email', 'followup', 'thank-you', 'hiring-manager'] as const;
+
 export function addQueue(kind: string, jobId: string | null, title: string, body: object, opts: { dueAt?: string; contactId?: number } = {}) {
+  if (!QUEUE_KINDS.includes(kind as any)) throw new Error(`unknown queue kind "${kind}" (one of: ${QUEUE_KINDS.join(', ')})`);
   const { lastInsertRowid } = db.prepare(`INSERT INTO queue (kind, job_id, contact_id, title, body, status, due_at) VALUES (?, ?, ?, ?, ?, ?, ?)`)
     .run(kind, jobId, opts.contactId ?? null, title, JSON.stringify(body), opts.dueAt ? 'scheduled' : 'pending', opts.dueAt ?? null);
   return Number(lastInsertRowid);
@@ -153,3 +157,19 @@ export function retro(weekStart: string) {
     weakSpots: weakSpots(),
   };
 }
+
+// ── The Google account behind Gmail and Calendar ──
+// The connector belongs to whoever is signed in to Claude Code, and the app cannot see which account that is. So the
+// user confirms it once per candidate; a new candidate clears the confirmation (reset.ts) and is asked again.
+
+export function gmailAcknowledged(): { acknowledged: boolean; at: string | null } {
+  const at = kvGet('gmail_ack') ?? null;
+  return { acknowledged: Boolean(at), at };
+}
+
+export function acknowledgeGmail() {
+  kvSet('gmail_ack', new Date().toISOString());
+  return gmailAcknowledged();
+}
+
+export const GMAIL_NOT_CONFIRMED = 'Gmail and Calendar are paused: confirm on Profile that the Google account connected to Claude Code belongs to this candidate.';

@@ -13,6 +13,9 @@ with zipfile.ZipFile(sys.argv[1]) as archive:
     entries = archive.infolist()
     if len(entries) > MAX_ENTRIES:
         raise SystemExit('DOCX has too many archive entries.')
+    names = {item.filename for item in entries}
+    if '[Content_Types].xml' not in names or 'word/document.xml' not in names:
+        raise SystemExit('DOCX archive is missing its document parts.')
     doc = next((item for item in entries if item.filename == 'word/document.xml'), None)
     if doc is None or doc.file_size > MAX_XML_BYTES:
         raise SystemExit('DOCX document part is missing or too large.')

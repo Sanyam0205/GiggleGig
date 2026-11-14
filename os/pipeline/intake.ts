@@ -1,8 +1,9 @@
 // New candidate: build the profile from the resume, prove it is usable, point the search at it, then start searching.
 import { existsSync, readFileSync, statSync } from 'node:fs';
-import { join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { startRun } from '../agent.ts';
-import { loadSearch } from '../config.ts';
+import { loadSearch, saveSearch } from '../config.ts';
+import { COUNTRY_SOURCES, countryCode } from '../locale.ts';
 import { setCandidateState } from '../db.ts';
 import { ENGINE_DATA, ENGINE_FILES } from '../engine/paths.ts';
 import { syncPortals } from '../engine/portals.ts';
@@ -16,7 +17,7 @@ const REQUIRED = [ENGINE_FILES.cv, ENGINE_FILES.profile, join(ENGINE_DATA, 'mode
 /** What is wrong with the profile the setup agent left behind, or null when the search can rely on it. */
 async function problemWith(since: number): Promise<string | null> {
   const stale = REQUIRED.filter((f) => !existsSync(f) || statSync(f).mtimeMs < since);
-  if (stale.length) return `not written: ${stale.map((f) => f.split('/').slice(-2).join('/')).join(', ')}`;
+  if (stale.length) return `not written: ${stale.map((f) => `${basename(dirname(f))}/${basename(f)}`).join(', ')}`;
   if (readFileSync(ENGINE_FILES.cv, 'utf8').trim().length < 200) return 'cv.md is nearly empty';
   const cfg = loadSearch();
   if (!cfg.queries.length || !cfg.titleInclude.length) return 'no search queries or target titles were derived from the resume';
@@ -25,6 +26,19 @@ async function problemWith(since: number): Promise<string | null> {
   const doctor = await engineScript('doctor.mjs', ['--json'], { timeoutMs: 60_000 });
   if (doctor.json?.onboardingNeeded) return `still missing: ${doctor.json.missing?.join(', ')}`;
   return null;
+}
+
+/** A new candidate's country may have its own job boards and alert senders: add them to the neutral defaults once. */
+export function addCountrySources() {
+  const extra = COUNTRY_SOURCES[countryCode(loadSearch().preferences?.country) ?? ''];
+  if (!extra) return;
+  const plus = (list: string[] | undefined, more: string[]) => [...new Set([...(list ?? []), ...more])];
+  saveSearch((c) => {
+    c.sources.jobspy.sites = plus(c.sources.jobspy.sites, extra.jobspySites);
+    c.sources.startups.boards = plus(c.sources.startups.boards, extra.boards);
+    if (c.sources.firecrawl) c.sources.firecrawl.platforms = plus(c.sources.firecrawl.platforms, extra.firecrawlPlatforms);
+    c.sources.gmailAlerts.senders = plus(c.sources.gmailAlerts.senders, extra.alertSenders);
+  });
 }
 
 export async function intake(file: string, update = false) {
@@ -45,9 +59,10 @@ export async function intake(file: string, update = false) {
   const problem = await problemWith(since);
   if (problem) return fail(problem);
 
+  if (!update) addCountrySources();
   const portals = syncPortals();
   setCandidateState('ready');
-  run.log(`Profile ready: ${loadSearch().queries.length} queries and ${portals.companies} company boards. Press Search on Matches to look for roles.`);
+  run.log(`Profile ready: ${loadSearch().queries.length} queries and ${portals.companies} company boards. Press Search on Review to look for roles.`);
   run.finish('profile built');
   return { ok: true };
 }

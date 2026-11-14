@@ -82,7 +82,7 @@ export function Review({ openId }: { openId?: string }) {
         </div>
         <div className="filters" aria-label="Filters">
           <button aria-pressed={only.remote} onClick={() => toggle('remote')}>Remote</button>
-          <button aria-pressed={only.onsite} onClick={() => toggle('onsite')}>Office in India</button>
+          <button aria-pressed={only.onsite} onClick={() => toggle('onsite')}>On-site</button>
           <button aria-pressed={only.pay} onClick={() => toggle('pay')}>Pay stated</button>
           <button aria-pressed={only.jd} onClick={() => toggle('jd')}>Full JD</button>
         </div>
@@ -163,7 +163,7 @@ function Reader({ j, onTailor, onEvaluate, onSkip, onRescreen }: {
         <div>Description<b>{jd === 'full' ? 'Full' : jd === 'missing' ? 'Not found' : jd === 'partial' ? 'Partial' : 'Not checked'}</b></div>
         {j.decision && <div>Verdict<b>{j.decision}</b></div>}
       </div>
-      {engineChecks ? <Eligibility j={j} /> : full && <Eligibility j={{ eligibility: quickChecks(j, full.description, { floor: pref.minAnnualSalary, experience: pref.experience }), dimensions: null } as any} />}
+      {engineChecks ? <Eligibility j={j} /> : full && <Eligibility j={{ eligibility: quickChecks(j, full.description, { floor: pref.minAnnualSalary, currency: pref.currency, experience: pref.experience, country: pref.country, locations: cfg?.search?.locations }), dimensions: null } as any} />}
       <h3>Why it is here</h3>
       <p className="proof">{summary?.top_strengths?.[0] ?? j.triage?.reason ?? j.rationale ?? 'Not reviewed yet.'}</p>
       {summary?.hard_stops?.length > 0 && <p className="notice small" style={{ marginTop: 6 }}><b>Hard stop:</b> {summary.hard_stops[0]}</p>}

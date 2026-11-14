@@ -1,32 +1,33 @@
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { db, setJobStatus } from '../db.ts';
-import { CALENDAR_READ, GMAIL_DRAFT, pool, routeFor, runAgent, startRun } from '../agent.ts';
+import { CALENDAR_READ, GMAIL_READ, pool, runAgent, startRun } from '../agent.ts';
 import { loadSearch } from '../config.ts';
 import { getJob, jobDir, markTailored, writeJd } from '../store.ts';
 import { tailorWithEngine } from '../engine/tailor.ts';
 
-// What a skill may always do. Mail and calendar are added below; sending and calendar writes are denied in agent.ts.
+// What a skill may always do. Sending and calendar writes are denied in agent.ts.
 const SKILL_BASE = ['Read', 'Write', 'Edit', 'Glob', 'Grep', 'Agent', 'Task', 'WebFetch', 'WebSearch', 'Skill', 'Bash(node os/cli.ts:*)'];
-export const SKILL_TOOLS = [...SKILL_BASE, ...GMAIL_DRAFT, ...CALENDAR_READ];
+// Skills may read mail and the calendar but never write to them: they queue drafts on the desk, and the user copies
+// them into Gmail. No run in the app holds a Gmail write tool.
+export const SKILL_TOOLS = [...SKILL_BASE, ...GMAIL_READ, ...CALENDAR_READ];
 // Skills that read untrusted input and have no use for mail get no path to it.
 const NO_CONNECTORS = new Set(['setup-context', 'company-research', 'application-kit', 'referral-request']);
+
+/** Where every agent's rules live (CLAUDE.md imports the same file for interactive sessions). */
+export const AGENT_RULES = 'playbook/agent-rules.md';
 
 /** Run a project skill headless, the same way you'd type it in Claude Code. */
 export function runSkill(skill: string, args: string, opts: { model?: string; jobId?: string; maxTurns?: number; extraTools?: string[] } = {}) {
   const tools = [...(NO_CONNECTORS.has(skill) ? SKILL_BASE : SKILL_TOOLS), ...(opts.extraTools ?? [])];
-  const route = routeFor({ agent: skill, model: opts.model, tools: tools.filter((t) => !t.startsWith('mcp__')) });
-  const unattended = 'You are running unattended from the GiggleGig scheduler: do not ask questions; make reasonable choices, note assumptions in your final summary, and follow the CLAUDE.md ground rules.';
+  const unattended = `You are running unattended from the GiggleGig scheduler: do not ask questions; make reasonable choices, note assumptions in your final summary, and follow the rules in ${AGENT_RULES} (read it first if it is not already in your context).`;
   return runAgent({
     agent: skill,
     jobId: opts.jobId,
     model: opts.model,
-    tools: route.provider === 'codex' ? tools.filter((t) => !t.startsWith('mcp__')) : tools,
+    tools,
     maxTurns: opts.maxTurns ?? 60,
-    // Slash commands are a Claude Code feature; Codex is pointed at the same skill file.
-    prompt: route.provider === 'codex'
-      ? `Read CLAUDE.md, then .claude/skills/${skill}/SKILL.md, and carry out that skill with these arguments: ${args}\n\n${unattended}`
-      : `/${skill} ${args}\n\n${unattended}`,
+    prompt: `/${skill} ${args}\n\n${unattended}`,
   });
 }
 

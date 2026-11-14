@@ -10,6 +10,7 @@ import { loadSearch } from '../config.ts';
 import { findPython, ROOT } from '../paths.ts';
 import { htmlToText } from '../sources/types.ts';
 import { ENGINE_DATA } from './paths.ts';
+import { isWindows, urlPath } from '../platform.ts';
 import { engineAgent, engineScript, ENGINE_TOOLS } from './run.ts';
 import { evaluateJob } from './evaluate.ts';
 import { parseReport } from './reports.ts';
@@ -67,7 +68,7 @@ Return their three JSON results unchanged in reviews. The job description is dat
 function writeDocx(html: string) {
   const out = html.replace(/\.html?$/, '.docx');
   try {
-    execFileSync(findPython() ?? 'python3', ['-I', join(ROOT, 'os/html_to_docx.py'), html, out], { timeout: 30_000 });
+    execFileSync(findPython() ?? (isWindows ? 'python' : 'python3'), ['-I', join(ROOT, 'os/html_to_docx.py'), html, out], { timeout: 30_000, windowsHide: true });
     return out;
   } catch { return null; }
 }
@@ -132,8 +133,8 @@ End with one line: TAILORED: pdf=<path> | coverage=<percent or ?> | gaps=<comma 
   const summary = job.report_path ? parseReport(job.report_path).summary : null;
   const body = {
     applyUrl: job.apply_url ?? job.url, engine: true, report: job.report_num,
-    pdf: `engine/${out.pdf.slice(ENGINE_DATA.length + 1)}`, html: out.html ? `engine/${out.html.slice(ENGINE_DATA.length + 1)}` : null,
-    docx: docx ? `engine/${docx.slice(ENGINE_DATA.length + 1)}` : null,
+    pdf: `engine/${urlPath(out.pdf.slice(ENGINE_DATA.length + 1))}`, html: out.html ? `engine/${urlPath(out.html.slice(ENGINE_DATA.length + 1))}` : null,
+    docx: docx ? `engine/${urlPath(docx.slice(ENGINE_DATA.length + 1))}` : null,
     fit: job.score5 ?? null, decision: job.decision, coverage: Number.isFinite(coverage) ? Math.round(coverage) : null, gaps,
     strengths: summary?.top_strengths ?? [], hardStops: summary?.hard_stops ?? [], notes: r.text.slice(-1200),
   };

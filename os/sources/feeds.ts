@@ -61,7 +61,7 @@ export async function fetchHackerNews(log: Log): Promise<RawJob[]> {
       source: 'hackernews',
       company: parts[0].replace(/\(.*?\)/g, '').trim(),
       title,
-      location: parts.find((p) => p !== title && /remote|onsite|hybrid|india|bangalore|bengaluru|,|\b(SF|NYC|NY|London|Berlin)\b/i.test(p)),
+      location: parts.find((p) => p !== title && /remote|onsite|hybrid|,|\b(SF|NYC|NY|London|Berlin)\b/i.test(p)),
       remote: /remote/i.test(head),
       url: `https://news.ycombinator.com/item?id=${c.id}`,
       applyUrl: link,

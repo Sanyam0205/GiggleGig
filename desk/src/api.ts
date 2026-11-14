@@ -31,8 +31,9 @@ export interface CompanyDetail {
 }
 export interface AlertsInfo {
   enabled: boolean; minFit: number; server: string; topic: string;
-  fastlane: { enabled: boolean; everyMinutes: number; tier: number; hoursOld: number };
+  fastlane: { enabled: boolean; everyMinutes: number; tier: number; hoursOld: number; maxPerStep?: number; steps?: Record<string, boolean> };
   inbox: { enabled: boolean; lookbackHours: number };
+  calendar: { enabled: boolean };
 }
 export interface Platform {
   key: string; group: string; name: string; prefix: string; how: string; enabled: boolean;
@@ -61,6 +62,7 @@ export interface Today {
   recent: MatchRow[];
   stages: { status: string; n: number }[];
   running: { id: number; agent: string; job_id: string | null; started_at: string }[];
+  needsYou?: { id: number; agent: string; job_id: string | null; needs: string; ended_at: string }[];
   lastBriefing: { started_at: string; ended_at: string | null; status: string; summary: string } | null;
 }
 
@@ -121,11 +123,25 @@ export const api = {
   stopAll: () => req<{ stopped: number }>('/api/stop', { method: 'POST' }),
   runs: (limit = 100) => req<Run[]>(`/api/runs?limit=${limit}`),
   run: (id: number) => req<Run & { events: RunEvent[] }>(`/api/runs/${id}`),
-  start: (pipeline: 'briefing' | 'scout' | 'score' | 'triage' | 'tailor' | 'fastlane' | 'inbox') => req(`/api/run/${pipeline}`, { method: 'POST' }),
+  start: (pipeline: 'briefing' | 'scout' | 'score' | 'triage' | 'tailor' | 'fastlane' | 'inbox' | 'calendar') => req(`/api/run/${pipeline}`, { method: 'POST' }),
   contacts: () => req<any[]>('/api/contacts'),
   interviews: () => req<{ upcoming: any[]; weakSpots: { type: string; avg: number; answers: number }[] }>('/api/interviews'),
+  emailView: (id: number) => req<{ to: string; subject: string; body: string; threadId: string | null; problems: string[]; compose: string;
+    attachments: { name: string; bytes: number; mimeType: string }[]; files: { path: string; name: string; url: string }[] }>(`/api/queue/${id}/email`),
+  fillPlan: (jobId: string) => req<{
+    plan: { jobId: string; url: string | null; provider: string | null; queueId: number | null; values: Record<string, string>; resume: string | null; alwaysBlank: string[]; problems: string[] };
+    log: { pages: { url: string; filled: string[]; left: { label: string; reason: string }[]; stop?: string }[]; stoppedAt?: string; message?: string } | null;
+  }>(`/api/jobs/${jobId}/fill`),
+  startFill: (jobId: string, approval: number) => req(`/api/jobs/${jobId}/fill`, { method: 'POST', body: JSON.stringify({ approval }) }),
+  dismissRun: (id: number) => req(`/api/runs/${id}/dismiss`, { method: 'POST' }),
+  emailApplication: (jobId: string, to: string) => req<{ queued: number }>(`/api/jobs/${jobId}/email-application`, { method: 'POST', body: JSON.stringify({ to }) }),
+  profileGaps: () => req<{ gaps: { key: string; question: string }[]; gmail: { acknowledged: boolean; at: string | null } }>('/api/profile/gaps'),
+  savePreferences: (patch: object) => req<{ gaps: { key: string; question: string }[] }>('/api/preferences', { method: 'POST', body: JSON.stringify(patch) }),
+  ackGmail: () => req<{ acknowledged: boolean }>('/api/gmail-ack', { method: 'POST', body: JSON.stringify({ confirm: true }) }),
+  quarantine: () => req<{ folders: string[] }>('/api/quarantine'),
+  purgeQuarantine: (confirm: string) => req<{ purged: number }>('/api/quarantine/purge', { method: 'POST', body: JSON.stringify({ confirm }) }),
   candidate: () => req<{ state: 'none' | 'intake' | 'failed' | 'ready'; at: string; error?: string }>('/api/candidate'),
-  config: () => req<{ search: any; lanUrl: string | null; profile: { name: string; target: string } }>('/api/config'),
+  config: () => req<{ search: any; lanUrl: string | null; lan?: { on: boolean; wanted: boolean }; profile: { name: string; target: string } }>('/api/config'),
 };
 
 export interface StreamMsg { events?: RunEvent[]; runs?: Run[]; queueChanged?: boolean; jobsChanged?: boolean }
@@ -177,25 +193,22 @@ export function ago(s: string | null | undefined) {
   return `${Math.round(sec / 86400)}d ago`;
 }
 
-/** ₹12–16 LPA for INR, $90k–120k for USD; null when nothing is known. */
+/** Money in the viewer's own number format. With no currency it is a plain number: the desk never guesses one. */
+export function money(amount: number, currency?: string | null, compact = false) {
+  const cur = (currency ?? '').trim().toUpperCase();
+  const shape = compact ? { notation: 'compact' as const, maximumFractionDigits: 1 } : { maximumFractionDigits: 0 };
+  try { return new Intl.NumberFormat(undefined, cur ? { style: 'currency', currency: cur, ...shape } : shape).format(amount); } catch { return `${cur} ${Math.round(amount)}`.trim(); }
+}
+
 /** Posted pay as a reader would say it, or null when the figures can't be trusted (a malformed range prints nothing, not nonsense). */
 export function formatPay(min?: number | null, max?: number | null, currency?: string | null) {
   let [lo, hi] = [min && min > 0 ? min : null, max && max > 0 ? max : null];
   if (!lo && !hi) return null;
   if (lo && hi && lo > hi) [lo, hi] = [hi, lo];
-  const cur = (currency ?? 'INR').toUpperCase();
-  const range = (sym: string, f: (v: number) => string, unit = '') =>
-    lo && hi && hi !== lo ? `${sym}${f(lo)}–${f(hi)}${unit}` : lo ? `${sym}${f(lo)}${unit}${hi ? '' : '+'}` : `up to ${sym}${f(hi!)}${unit}`;
-  if (cur === 'INR') {
-    const top = hi ?? lo!;
-    if (top < 10000 || top > 50000000) return null;            // under ₹10k or over ₹5 crore: a parsing slip, not a salary
-    if (top < 100000) return `${range('₹', (v) => v.toLocaleString('en-IN'))} (period not stated)`; // too small for a year
-    return range('₹', (v) => String(+(v / 100000).toFixed(1)), ' LPA');
-  }
-  const top = hi ?? lo!;
-  if (top < 1000 || top > 1000000) return null;
-  const sym = cur === 'USD' ? '$' : cur === 'EUR' ? '€' : cur === 'GBP' ? '£' : `${cur} `;
-  return range(sym, (v) => `${Math.round(v / 1000)}k`);
+  if ((hi ?? lo!) < 1000) return null; // an hourly figure or a parsing slip, not a yearly salary
+  const f = (v: number) => money(v, currency, true);
+  const text = lo && hi && hi !== lo ? `${f(lo)}–${f(hi)}` : lo ? `${f(lo)}${hi ? '' : '+'}` : `up to ${f(hi!)}`;
+  return currency ? text : `${text} (currency not stated)`;
 }
 
 export function duration(ms: number | null) {

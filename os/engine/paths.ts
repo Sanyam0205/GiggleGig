@@ -1,10 +1,10 @@
 // Where career-ops (the engine) and its user layer live, and how to load its own libraries.
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
-import { ROOT } from '../paths.ts';
+import { DATA_ROOT, ROOT } from '../paths.ts';
 
 export const ENGINE_DIR = join(ROOT, 'engine/career-ops');
-export const ENGINE_DATA = join(ROOT, 'engine-data');
+export const ENGINE_DATA = join(DATA_ROOT, 'engine-data');
 export const ENGINE_FILES = {
   cv: join(ENGINE_DATA, 'cv.md'),
   profile: join(ENGINE_DATA, 'config/profile.yml'),

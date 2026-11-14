@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { candidateState, db, setJobStatus } from './db.ts';
 import { scout } from './pipeline/scout.ts';
 import { score } from './pipeline/score.ts';
@@ -7,7 +8,7 @@ import { syncInterviews } from './pipeline/calendar.ts';
 import { engineScore } from './engine/index.ts';
 import { housekeeping, syncFromTracker } from './engine/sync.ts';
 import {
-  addContact, addManualJob, addQueue, findJobs, getJob, markTailored, pipelineCounts, retro, saveFit, STAGES, weakSpots, writeJd,
+  addContact, addManualJob, addQueue, findJobs, getJob, jobDir, markTailored, pipelineCounts, retro, saveFit, STAGES, weakSpots, writeJd,
 } from './store.ts';
 
 const [cmd, ...args] = process.argv.slice(2);
@@ -42,6 +43,7 @@ const commands: Record<string, { help: string; run: () => unknown | Promise<unkn
       };
       await step('update check', engineCheckUpdate);
       await step('search', async () => (await import('./pipeline/search.ts')).search());
+      await step('closed roles', async () => (await import('./pipeline/jd.ts')).sweepClosed());
       await step('tailor', () => tailor());
       await step('tracker sync', syncFromTracker);
       await step('housekeeping', housekeeping);
@@ -58,15 +60,15 @@ const commands: Record<string, { help: string; run: () => unknown | Promise<unkn
   },
   stats: { help: 'stats — jobs by status', run: () => pipelineCounts() },
   scout: {
-    help: 'scout [ats jobspy jsearch adzuna jooble startups remoteok remotive hackernews gmail web] [--score] — find roles; --score also triages them',
+    help: 'scout [ats jobspy jsearch adzuna jooble startups remoteok remotive hackernews gmail firecrawl firecrawlApi rendered web] [--score] — find roles; --score also triages them',
     run: async () => {
       if (has('score')) return (await import('./pipeline/search.ts')).search(args);
       return scout(args);
     },
   },
-  score: { help: 'score [evaluate-limit] — career-ops triage, then full A–G evaluation of what passes', run: () => engineScore(args[0] ? Number(args[0]) : undefined) },
+  score: { help: 'score [evaluate-limit] — first-pass triage, then full A–G evaluation of what passes', run: () => engineScore(args[0] ? Number(args[0]) : undefined) },
   'score-legacy': { help: 'score-legacy [limit] — the old 0–100 scorer', run: () => score(args[0] ? Number(args[0]) : undefined) },
-  triage: { help: 'triage [limit] — career-ops first-pass triage only', run: async () => (await import('./engine/triage.ts')).triage(args[0] ? Number(args[0]) : undefined) },
+  triage: { help: 'triage [limit] — first-pass triage only', run: async () => (await import('./engine/triage.ts')).triage(args[0] ? Number(args[0]) : undefined) },
   evaluate: { help: 'evaluate <job-id …> [--answer "<agency confirmation>"] | --pending [n] — full A–G evaluation', run: async () => {
     const ev = await import('./engine/evaluate.ts');
     const answer = flag('answer');
@@ -74,7 +76,7 @@ const commands: Record<string, { help: string; run: () => unknown | Promise<unkn
     return ev.evaluatePending(args.length, args, answer);
   } },
   engine: {
-    help: 'engine doctor|verify|sync|portals|update-check|update|rollback|script <name.mjs> [args] — career-ops engine tools',
+    help: 'engine doctor|verify|sync|portals|update-check|update|rollback|script <name.mjs> [args] — engine tools',
     run: async () => {
       const { engineScript } = await import('./engine/run.ts');
       const [sub, ...rest] = args;
@@ -91,14 +93,12 @@ const commands: Record<string, { help: string; run: () => unknown | Promise<unkn
     },
   },
   mode: {
-    help: 'mode <career-ops mode> [args…] [--model sonnet] — run any career-ops mode unattended (deep, patterns, followup, upskill, titles…)',
+    help: 'mode <engine mode> [args…] [--model sonnet] — run any engine mode unattended (deep, patterns, followup, upskill, titles…)',
     run: async () => {
       const { engineAgent } = await import('./engine/run.ts');
-      const { routeFor } = await import('./agent.ts');
       const model = flag('model');
       const role = { agent: `mode:${args[0]}`, role: 'mode', model };
-      // Slash commands are Claude Code's; the engine's AGENTS.md routes the same request by name under Codex.
-      const prompt = routeFor(role).provider === 'codex' ? `Run the career-ops mode "${args[0]}" (modes/${args[0]}.md)${args.length > 1 ? ` with: ${args.slice(1).join(' ')}` : ''}.` : `/career-ops ${args.join(' ')}`;
+      const prompt = `/career-ops ${args.join(' ')}`;
       const r = await engineAgent({ ...role, maxTurns: 60, prompt });
       return { ok: r.ok, error: r.error, summary: r.text.slice(-1500) };
     },
@@ -112,9 +112,10 @@ const commands: Record<string, { help: string; run: () => unknown | Promise<unkn
     run: async () => {
       const { mkdirSync, copyFileSync } = await import('node:fs');
       const { renderResume } = await import('./render.ts');
-      mkdirSync('output/base', { recursive: true });
-      copyFileSync('context/base-resume.json', 'output/base/resume.json');
-      return renderResume('output/base/resume.json');
+      const { CONTEXT_DIR, OUTPUT_DIR } = await import('./paths.ts');
+      mkdirSync(join(OUTPUT_DIR, 'base'), { recursive: true });
+      copyFileSync(join(CONTEXT_DIR, 'base-resume.json'), join(OUTPUT_DIR, 'base/resume.json'));
+      return renderResume(join(OUTPUT_DIR, 'base/resume.json'));
     },
   },
   fastlane: { help: 'fastlane — light scout for postings from the last few hours, scored and alerted', run: async () => (await import('./pipeline/fastlane.ts')).fastlane() },
@@ -142,6 +143,10 @@ const commands: Record<string, { help: string; run: () => unknown | Promise<unkn
   rescreen: {
     help: 'rescreen [job-id …] — fetch full job descriptions and review again: named roles, or every role first reviewed on a partial description',
     run: async () => (await import('./pipeline/rescreen.ts')).rescreen(args),
+  },
+  closed: {
+    help: 'closed — skip open LinkedIn roles whose page says they no longer accept applications',
+    run: async () => (await import('./pipeline/jd.ts')).sweepClosed(),
   },
   'track-applied': {
     help: 'track-applied — add applied roles that have no evaluation report to the application tracker',
@@ -188,9 +193,13 @@ const commands: Record<string, { help: string; run: () => unknown | Promise<unkn
       return { ok, topic: n.ntfyTopic(), subscribe: `ntfy app → + → topic "${n.ntfyTopic()}" (server ntfy.sh)` };
     },
   },
+  doctor: {
+    help: 'doctor — is this machine ready? platform checks (Node, SQLite, Claude Code, Python, browser, scheduler), then the engine doctor',
+    run: async () => { const r = await (await import('./doctor.ts')).doctor(); if (!r.ok) process.exitCode = 1; return r; },
+  },
   serve: {
-    help: 'serve [--port 4321] — start the desk',
-    run: async () => (await import('./server.ts')).serve(Number(flag('port') ?? 4321)),
+    help: 'serve [--port 4321] [--lan] — start the desk (this machine only; --lan also lets devices on your network in, with the token)',
+    run: async () => { const lan = has('lan'); return (await import('./server.ts')).serve(Number(flag('port') ?? 4321), lan); },
   },
 
   // ── jobs (used by skills) ───────────────────────────────────────────────
@@ -215,12 +224,21 @@ const commands: Record<string, { help: string; run: () => unknown | Promise<unkn
   kit: {
     help: 'kit <id> — attach output/jobs/<id>/application.json to the application slip',
     run: () => {
-      const path = `output/jobs/${args[0]}/application.json`;
+      const path = join(jobDir(args[0]), 'application.json');
       const kit = JSON.parse(readFileSync(path, 'utf8'));
       const q = db.prepare(`SELECT id, body FROM queue WHERE kind = 'application' AND job_id = ? AND status IN ('pending','approved') ORDER BY id DESC LIMIT 1`).get(args[0]) as any;
       if (!q) return { saved: path, note: 'no open application slip yet; the kit attaches when the resume is tailored' };
       db.prepare('UPDATE queue SET body = ? WHERE id = ?').run(JSON.stringify({ ...JSON.parse(q.body), kit }), q.id);
       return { attached: q.id, fields: kit.fields?.length ?? 0 };
+    },
+  },
+  fill: {
+    help: 'fill <job-id> --approval <queue-id> — open the approved application in a browser and fill it from the profile (stops before submit; desk click only)',
+    run: async () => {
+      const approval = Number(flag('approval'));
+      if (!approval) throw new Error('fill needs --approval <queue-id>: it starts only from an approved application slip');
+      const log = await (await import('./fill/fill.ts')).assistedFill(args[0], { approvalId: approval });
+      return { pages: log.pages.length, stopped: log.stoppedAt, message: log.message };
     },
   },
   'queue-done': {
@@ -232,7 +250,7 @@ const commands: Record<string, { help: string; run: () => unknown | Promise<unkn
   },
   render: {
     help: 'render <id> — render output/jobs/<id>/resume.json to html/md/pdf and report pages (no queueing)',
-    run: async () => (await import('./render.ts')).renderResume(`output/jobs/${args[0]}/resume.json`),
+    run: async () => (await import('./render.ts')).renderResume(join(jobDir(args[0]), 'resume.json')),
   },
   tailored: { help: 'tailored <id> — final render, then queue (or refresh) the application slip', run: () => markTailored(args[0]) },
   pipeline: {
@@ -320,11 +338,11 @@ const commands: Record<string, { help: string; run: () => unknown | Promise<unkn
 };
 
 // Nothing searches, scores or tailors while there is no finished candidate profile to measure it against.
-const NEEDS_CANDIDATE = new Set(['briefing', 'scout', 'score', 'score-legacy', 'triage', 'evaluate', 'tailor', 'fastlane', 'company', 'mode', 'calendar', 'inbox', 'watch']);
+const NEEDS_CANDIDATE = new Set(['fill', 'briefing', 'scout', 'score', 'score-legacy', 'triage', 'evaluate', 'tailor', 'fastlane', 'company', 'mode', 'calendar', 'inbox', 'watch']);
 const entry = commands[cmd];
 const candidate = candidateState();
 if (entry && NEEDS_CANDIDATE.has(cmd) && candidate.state !== 'ready') {
-  console.log(candidate.state === 'none' ? `${cmd} skipped: no candidate yet. Upload a resume on the desk (Agents).`
+  console.log(candidate.state === 'none' ? `${cmd} skipped: no candidate yet. Upload a resume on the desk (Profile).`
     : candidate.state === 'intake' ? `${cmd} skipped: resume intake is still running`
       : `${cmd} skipped: resume intake failed (${candidate.error ?? 'see the desk'}). Upload the resume again.`);
   process.exit(0);

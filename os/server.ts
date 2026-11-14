@@ -4,24 +4,29 @@ import { spawn } from 'node:child_process';
 import { createReadStream, existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { networkInterfaces } from 'node:os';
-import { extname, join, normalize, resolve } from 'node:path';
+import { extname, join, resolve } from 'node:path';
 import { candidateState, db, kvGet, kvSet, setCandidateState, setJobStatus } from './db.ts';
-import { blockedBy, GMAIL_DRAFT, providerLimits, runAgent } from './agent.ts';
+import { blockedBy, providerLimits } from './agent.ts';
+import { fillPlan } from './fill/fill.ts';
+import { applyEmails, attachable, downloadUrl, draftPreview, emailApplication, gmailComposeUrl } from './drafts.ts';
+import { hostAllowed, insideDir, lanAddresses } from './guard.ts';
+import { detached, isWindows, killTree, pidAlive, urlPath } from './platform.ts';
 import { jsearchUsage } from './sources/apis.ts';
-import { loadSearch, loadTargets, saveSearch } from './config.ts';
-import { DESK_DIR, OUTPUT_DIR, ROOT, findPython } from './paths.ts';
-import { addQueue, getJob, jobDir, pipelineCounts, STAGES, weakSpots } from './store.ts';
+import { FASTLANE_STEPS, loadSearch, loadTargets, profileGaps, saveSearch } from './config.ts';
+import { fastlaneSteps } from './pipeline/fastlane.ts';
+import { countryCode, countryName } from './locale.ts';
+import { CONTEXT_DIR, DESK_DIR, OUTPUT_DIR, ROOT, findPython } from './paths.ts';
+import { acknowledgeGmail, addQueue, getJob, gmailAcknowledged, jobDir, pipelineCounts, STAGES, weakSpots } from './store.ts';
 import { importConnections, warmCounts, warmPaths } from './contacts.ts';
 import { normCompany } from './pipeline/ingest.ts';
 import { ntfyTopic, push } from './notify.ts';
 import './engine/sync.ts';
 import { syncFromTracker } from './engine/sync.ts';
-import { ENGINE_DATA } from './engine/paths.ts';
+import { ENGINE_DATA, ENGINE_DIR } from './engine/paths.ts';
 import { pdfFor } from './engine/tailor.ts';
 import { bucketFor } from './engine/reports.ts';
 import { engineScript } from './engine/run.ts';
-import { resetCandidateWorkspace, resetProfile } from './reset.ts';
+import { purgeQuarantine, quarantined, resetCandidateWorkspace, resetProfile } from './reset.ts';
 import { backup, exportApplications, listBackups } from './backup.ts';
 
 const MIME: Record<string, string> = {
@@ -76,10 +81,10 @@ function readIf(path: string) {
 const running = new Map<string, number>();
 function startPipeline(cmd: string, args: string[] = [], key = args.length ? `${cmd}:${args.join(',')}` : cmd) {
   if (running.has(key)) return { already: true };
-  const blocked = blockedBy('claude');
+  const blocked = blockedBy();
   if (blocked && cmd !== 'restore-profile') throw new Error(`${blocked}. Nothing was started.`);
   // Own process group, so Stop can end the pipeline and every agent it spawned in one signal.
-  const child = spawn(process.execPath, [join(ROOT, 'os/cli.ts'), cmd, ...args], { cwd: ROOT, stdio: 'ignore', env: process.env, detached: true });
+  const child = spawn(process.execPath, [join(ROOT, 'os/cli.ts'), cmd, ...args], { cwd: ROOT, stdio: 'ignore', env: process.env, ...detached });
   running.set(key, child.pid ?? 0);
   child.on('close', () => running.delete(key));
   return { started: key };
@@ -96,7 +101,7 @@ const PLATFORMS: { key: string; group: string; name: string; prefix: string; how
   { key: 'jsearch:naukri', group: 'apis', name: 'Naukri (via JSearch)', prefix: 'jsearch:naukri', how: 'Google for Jobs aggregator, RapidAPI key' },
   { key: 'jsearch:wellfound', group: 'apis', name: 'Wellfound (via JSearch)', prefix: 'jsearch:wellfound', how: 'Google for Jobs aggregator, RapidAPI key' },
   { key: 'jsearch:', group: 'apis', name: 'Other boards (via JSearch)', prefix: 'jsearch:', how: 'Instahyre, Cutshort, Foundit, company sites…' },
-  { key: 'adzuna', group: 'apis', name: 'Adzuna India', prefix: 'adzuna', how: 'Aggregator API, free key' },
+  { key: 'adzuna', group: 'apis', name: 'Adzuna', prefix: 'adzuna', how: 'Aggregator API, free key; your country only' },
   { key: 'jooble', group: 'apis', name: 'Jooble', prefix: 'jooble', how: 'Aggregator API, free key' },
   { key: 'boards', group: 'ats', name: 'Company boards', prefix: 'boards', how: 'Scan of every target company board and career page' },
   { key: 'greenhouse', group: 'ats', name: 'Greenhouse boards', prefix: 'greenhouse', how: 'Public board API, per target company' },
@@ -112,8 +117,8 @@ const PLATFORMS: { key: string; group: string; name: string; prefix: string; how
   { key: 'gmail:', group: 'gmail', name: 'Other alert emails', prefix: 'gmail:', how: 'Instahyre, Cutshort, Hirist, Otta, YC and others' },
   { key: 'wellfound', group: 'startups', name: 'Wellfound', prefix: 'wellfound', how: 'Startup jobs, public listing pages' },
   { key: 'ycombinator', group: 'startups', name: 'Y Combinator', prefix: 'ycombinator', how: 'YC startup jobs, public listing pages' },
-  { key: 'cutshort', group: 'startups', name: 'Cutshort', prefix: 'cutshort', how: 'Indian startup jobs, public listing pages' },
-  { key: 'instahyre', group: 'startups', name: 'Instahyre', prefix: 'instahyre', how: 'Indian startup and product jobs, public listing API' },
+  { key: 'cutshort', group: 'startups', name: 'Cutshort', prefix: 'cutshort', how: 'Startup jobs (India), public listing pages' },
+  { key: 'instahyre', group: 'startups', name: 'Instahyre', prefix: 'instahyre', how: 'Startup and product jobs (India), public listing API' },
   { key: 'himalayas', group: 'startups', name: 'Himalayas', prefix: 'himalayas', how: 'Remote jobs by country, public API' },
   { key: 'remoterocketship', group: 'startups', name: 'RemoteRocketship', prefix: 'remoterocketship', how: 'Remote jobs by country, public listing pages' },
   { key: 'weworkremotely', group: 'startups', name: 'We Work Remotely', prefix: 'weworkremotely', how: 'Remote jobs, public RSS feeds' },
@@ -121,13 +126,15 @@ const PLATFORMS: { key: string; group: string; name: string; prefix: string; how
   { key: 'remotive', group: 'remotive', name: 'Remotive', prefix: 'remotive', how: 'Public JSON feed' },
   { key: 'hackernews', group: 'hackernews', name: 'HN “Who is hiring”', prefix: 'hackernews', how: 'Monthly thread via the Algolia API' },
   { key: 'firecrawl:', group: 'firecrawl', name: 'Firecrawl crawl', prefix: 'firecrawl:', how: 'Career pages and job platforms crawled with Firecrawl' },
+  { key: 'firecrawl-api', group: 'firecrawlApi', name: 'Firecrawl search', prefix: 'firecrawl-api', how: 'Search API with your own key; sends role titles and locations only' },
+  { key: 'rendered:', group: 'rendered', name: 'Rendered career pages', prefix: 'rendered:', how: 'Target companies whose careers page needs a browser; honours robots.txt' },
   { key: 'web:', group: 'web', name: 'Open web search', prefix: 'web:', how: 'Search agent: ATS pages, Wellfound, career sites' },
   { key: 'manual', group: 'manual', name: 'Added by you', prefix: 'manual', how: '/quick-start or node os/cli.ts add' },
 ];
 
 const GROUP_ENABLED = (cfg: ReturnType<typeof loadSearch>, group: string) => ({
   ats: cfg.sources.ats, jobspy: cfg.sources.jobspy.enabled, remoteok: cfg.sources.remoteok, remotive: cfg.sources.remotive,
-  hackernews: cfg.sources.hackernews, startups: cfg.sources.startups?.enabled, firecrawl: cfg.sources.firecrawl?.enabled, gmail: cfg.sources.gmailAlerts.enabled, web: cfg.sources.webSearch.enabled, manual: true,
+  hackernews: cfg.sources.hackernews, startups: cfg.sources.startups?.enabled, firecrawl: cfg.sources.firecrawl?.enabled, firecrawlApi: cfg.sources.firecrawlApi?.enabled, rendered: cfg.sources.rendered?.enabled, gmail: cfg.sources.gmailAlerts.enabled, web: cfg.sources.webSearch.enabled, manual: true,
   apis: cfg.sources.apis.jsearch || cfg.sources.apis.adzuna || cfg.sources.apis.jooble,
 } as Record<string, boolean>)[group];
 
@@ -166,6 +173,8 @@ function sourcesReport() {
       gmail: { enabled: cfg.sources.gmailAlerts.enabled, lookbackDays: cfg.sources.gmailAlerts.lookbackDays },
       web: { enabled: cfg.sources.webSearch.enabled },
       firecrawl: { enabled: Boolean(cfg.sources.firecrawl?.enabled), maxCalls: cfg.sources.firecrawl?.maxCalls ?? 0 },
+      firecrawlApi: { enabled: Boolean(cfg.sources.firecrawlApi?.enabled), maxCalls: cfg.sources.firecrawlApi?.maxCalls ?? 0, key: Boolean(process.env.FIRECRAWL_API_KEY) },
+      rendered: { enabled: Boolean(cfg.sources.rendered?.enabled), maxPages: cfg.sources.rendered?.maxPages ?? 0, companies: loadTargets().filter((t) => t.render && t.careersUrl).length },
       startups: { enabled: Boolean(cfg.sources.startups?.enabled), remoteOnly: Boolean(cfg.remote.only), country: cfg.sources.startups?.remoteCountry },
       apis: {
         enabled: cfg.sources.apis.jsearch || cfg.sources.apis.adzuna || cfg.sources.apis.jooble,
@@ -179,16 +188,6 @@ function sourcesReport() {
     thresholds: cfg.thresholds,
     running: [...running.keys()],
   };
-}
-
-function alive(pid: number) {
-  try { process.kill(pid, 0); return true; } catch { return false; }
-}
-
-function kill(pid: number) {
-  for (const target of [-pid, pid]) {
-    try { process.kill(target, 'SIGTERM'); } catch { /* not a group leader / already gone */ }
-  }
 }
 
 /**
@@ -208,8 +207,8 @@ function stopRun(id: number) {
     mark.run(v);
     db.prepare(`INSERT INTO events (run_id, type, text) VALUES (?, 'error', 'Stopped from the desk')`).run(v);
   }
-  // The desk server's own process never gets signalled (it owns gmail-draft runs).
-  if (run.pid && run.pid !== process.pid) kill(run.pid);
+  // The desk server's own process never gets signalled.
+  if (run.pid && run.pid !== process.pid) killTree(run.pid);
   const stuck = db.prepare(`SELECT DISTINCT j.id FROM jobs j JOIN runs r ON r.job_id = j.id
     WHERE r.id IN (${victims.map(() => '?').join(',')}) AND j.status = 'tailoring'`).all(...victims) as any[];
   for (const j of stuck) setJobStatus(j.id, 'shortlisted', 'tailoring stopped from the desk');
@@ -219,13 +218,13 @@ function stopRun(id: number) {
 function stopAll() {
   const ids = (db.prepare(`SELECT id FROM runs WHERE status = 'running' ORDER BY id`).all() as any[]).map((r) => r.id);
   for (const id of ids) stopRun(id);
-  for (const [key, pid] of running) { kill(pid); running.delete(key); }
+  for (const [key, pid] of running) { if (pid) killTree(pid); running.delete(key); }
   return { stopped: ids.length };
 }
 
 /** Runs whose process vanished (crash, reboot, launchd kill) would otherwise show "running" forever,
  *  and their jobs would sit in "Being worked on" forever. Both are put back. */
-function reap() {
+export function reap() {
   const stranded = db.prepare(`SELECT id, status, report_num, score5, decision FROM jobs j WHERE status IN ('evaluating','tailoring')
     AND updated_at <= datetime('now', '-2 minutes')
     AND NOT EXISTS (SELECT 1 FROM runs r WHERE r.job_id = j.id AND r.status = 'running')`).all() as any[];
@@ -237,34 +236,12 @@ function reap() {
   const rows = db.prepare(`SELECT id, pid FROM runs WHERE status = 'running' AND pid IS NOT NULL
     AND started_at <= datetime('now', '-15 seconds')`).all() as any[];
   for (const r of rows) {
-    if (!alive(r.pid)) db.prepare(`UPDATE runs SET status = 'failed', error = 'process exited without finishing', ended_at = datetime('now')
+    if (!pidAlive(r.pid)) db.prepare(`UPDATE runs SET status = 'failed', error = 'process exited without finishing', ended_at = datetime('now')
       WHERE id = ? AND status = 'running'`).run(r.id);
   }
 }
 
-/** Email-channel approvals become Gmail drafts; you press Send in Gmail. */
-function draftEmail(item: any) {
-  const b = item.body;
-  return runAgent({
-    agent: 'gmail-draft',
-    jobId: item.job_id ?? undefined,
-    model: loadSearch().models.scout,
-    tools: GMAIL_DRAFT,
-    maxTurns: 6,
-    prompt: `Create a Gmail DRAFT (do not send) with exactly this content.
-To: ${b.to}
-Subject: ${b.subject ?? ''}
-Body:
-${b.body}
-${b.threadId ? `Reply in thread ${b.threadId}.` : ''}
-Reply with the draft id only.`,
-  }).then((r) => {
-    db.prepare(`UPDATE queue SET status = ?, decided_at = datetime('now') WHERE id = ?`).run(r.ok ? 'done' : 'approved', item.id);
-    return r;
-  });
-}
-
-function decide(id: number, action: string, edits?: any) {
+export function decide(id: number, action: string, edits?: any) {
   const item = parseQueue(db.prepare('SELECT * FROM queue WHERE id = ?').get(id));
   if (!item) throw new Error('no such queue item');
   if (edits) {
@@ -280,11 +257,6 @@ function decide(id: number, action: string, edits?: any) {
   }
 
   if (action === 'approve') {
-    if (item.body.channel === 'email') {
-      set('approved');
-      draftEmail(item);
-      return { status: 'approved', drafting: true };
-    }
     set('approved');
     if (item.kind === 'application' && item.job_id) setJobStatus(item.job_id, 'approved');
     return { status: 'approved' };
@@ -325,8 +297,8 @@ function companyDetail(name: string) {
     FROM jobs WHERE status != 'filtered' AND company LIKE ? ORDER BY fit_score DESC NULLS LAST, first_seen DESC`).all(`%${name}%`) as any[])
     .filter((j) => normCompany(j.company).includes(key) || key.includes(normCompany(j.company)))
     .map((j) => decorate(j));
-  const reasons = db.prepare(`SELECT CASE WHEN filter_reason LIKE 'title: excluded%' THEN 'too senior or wrong role type'
-      WHEN filter_reason LIKE 'title: no target%' THEN 'not a software role' WHEN filter_reason LIKE 'stale%' THEN 'older than ${loadSearch().maxAgeDays} days'
+  const reasons = db.prepare(`SELECT CASE WHEN filter_reason LIKE 'title: excluded%' THEN 'a title you excluded'
+      WHEN filter_reason LIKE 'title: no target%' THEN 'not one of your target titles' WHEN filter_reason LIKE 'stale%' THEN 'older than ${loadSearch().maxAgeDays} days'
       ELSE 'location' END reason, COUNT(*) n FROM jobs WHERE status = 'filtered' AND company LIKE ? GROUP BY reason ORDER BY n DESC`).all(`%${name}%`) as any[];
   const filtered = reasons.reduce((n, r) => n + r.n, 0);
   const target = loadTargets().find((t) => normCompany(t.name) === key) ?? null;
@@ -363,6 +335,7 @@ function today() {
     })(),
     stages: pipelineCounts(),
     running: db.prepare(`SELECT id, agent, job_id, started_at FROM runs WHERE status = 'running' ORDER BY id DESC`).all(),
+    needsYou: db.prepare(`SELECT id, agent, job_id, needs, ended_at FROM runs WHERE status = 'needs-user' ORDER BY id DESC LIMIT 10`).all(),
     lastBriefing: db.prepare(`SELECT started_at, ended_at, status, summary FROM runs WHERE agent = 'scout' ORDER BY id DESC LIMIT 1`).get() ?? null,
   };
 }
@@ -408,12 +381,13 @@ function jobDetail(id: string) {
     pdf: existsSync(join(dir, 'resume.pdf')) ? `/files/jobs/${id}/resume.pdf` : null,
     html: existsSync(join(dir, 'resume.html')) ? `/files/jobs/${id}/resume.html` : null,
     kit: readIf(join(dir, 'application.json')) ? JSON.parse(readIf(join(dir, 'application.json'))!) : null,
+    applyEmails: applyEmails(job),
     warmPaths: warmPaths(job.company),
     engine: job.report_num ? {
       report: job.report_num, score: job.score5, decision: job.decision, confidence: job.confidence, legitimacy: job.legitimacy,
       archetype: job.archetype, status: job.engine_status, summary: job.summary ? JSON.parse(job.summary) : null,
       markdown: job.report_path ? readIf(job.report_path) : null,
-      cv: (() => { const p = pdfFor(String(job.report_num)); return p ? { pdf: `/files/engine/${p.pdf.slice(ENGINE_DATA.length + 1)}`, html: p.html ? `/files/engine/${p.html.slice(ENGINE_DATA.length + 1)}` : null } : null; })(),
+      cv: (() => { const p = pdfFor(String(job.report_num)); return p ? { pdf: `/files/engine/${urlPath(p.pdf.slice(ENGINE_DATA.length + 1))}`, html: p.html ? `/files/engine/${urlPath(p.html.slice(ENGINE_DATA.length + 1))}` : null } : null; })(),
     } : null,
     triage: job.triage ? JSON.parse(job.triage) : null,
   };
@@ -488,7 +462,7 @@ const routes: [string, RegExp, Handler][] = [
   ['GET', /^\/api\/engine$/, async () => {
     const doctor = await engineScript('doctor.mjs', ['--json'], { timeoutMs: 60_000 });
     const update = kvGet('engine_update');
-    return { doctor: doctor.json ?? null, update: update ? JSON.parse(update) : null, version: readIf(join(ROOT, 'engine/career-ops/VERSION'))?.split(/\s/)[0] ?? null };
+    return { doctor: doctor.json ?? null, update: update ? JSON.parse(update) : null, version: readIf(join(ENGINE_DIR, 'VERSION'))?.split(/\s/)[0] ?? null };
   }],
   ['POST', /^\/api\/engine\/(update-check|update|verify)$/, async (_q, _r, m) => {
     const args = m[1] === 'update-check' ? ['update-system.mjs', ['check', '--force']] : m[1] === 'update' ? ['update-system.mjs', ['apply', '--confirm']] : ['verify-pipeline.mjs', []];
@@ -496,6 +470,17 @@ const routes: [string, RegExp, Handler][] = [
     if (m[1] === 'update-check' && r.json) kvSet('engine_update', JSON.stringify({ ...r.json, checkedAt: new Date().toISOString() }));
     return { code: r.code, result: r.json ?? (r.stdout.trim().split('\n').slice(-25).join('\n') || r.stderr.trim().slice(-2000)) };
   }],
+  // A role that asks for applications by email: an email slip built from the tailored material, for the user to preview.
+  ['POST', /^\/api\/jobs\/([\w-]+)\/email-application$/, async (req, _r, m) => ({ queued: emailApplication(m[1], String((await readBody(req)).to ?? '')) })],
+  // Assisted fill: what it would fill and leave, then the run itself (only from an approved application slip).
+  ['GET', /^\/api\/jobs\/([\w-]+)\/fill$/, (_q, _r, m) => ({ plan: fillPlan(m[1]), log: readIf(join(jobDir(m[1]), 'fill-log.json')) ? JSON.parse(readIf(join(jobDir(m[1]), 'fill-log.json'))!) : null })],
+  ['POST', /^\/api\/jobs\/([\w-]+)\/fill$/, async (req, _r, m) => {
+    const plan = fillPlan(m[1]);
+    if (plan.problems.length) throw new Error(plan.problems.join(' '));
+    if (Number((await readBody(req)).approval) !== plan.queueId) throw new Error('Confirm the fill from the application slip.');
+    return startPipeline('fill', [m[1], '--approval', String(plan.queueId)], `fill:${m[1]}`);
+  }],
+  ['POST', /^\/api\/runs\/(\d+)\/dismiss$/, (_q, _r, m) => ({ dismissed: Number(db.prepare(`UPDATE runs SET status = 'done', ended_at = datetime('now') WHERE id = ? AND status = 'needs-user'`).run(Number(m[1])).changes) })],
   ['POST', /^\/api\/jobs\/([\w-]+)\/kit$/, (_q, _r, m) => startPipeline('skill', ['application-kit', m[1]], `kit:${m[1]}`)],
   ['POST', /^\/api\/jobs\/([\w-]+)\/referral$/, async (req, _r, m) => {
     const { contactId } = await readBody(req);
@@ -517,7 +502,7 @@ const routes: [string, RegExp, Handler][] = [
   ['POST', /^\/api\/contacts\/import$/, async (req) => importConnections(String((await readBody(req)).csv ?? ''))],
   ['GET', /^\/api\/alerts$/, () => {
     const cfg = loadSearch();
-    return { ...cfg.alerts, topic: ntfyTopic(), fastlane: cfg.fastlane, inbox: cfg.inbox };
+    return { ...cfg.alerts, topic: ntfyTopic(), fastlane: { ...cfg.fastlane, steps: fastlaneSteps(cfg) }, inbox: cfg.inbox, calendar: cfg.calendar ?? { enabled: false } };
   }],
   ['POST', /^\/api\/alerts\/test$/, async () => ({ ok: await push('GiggleGig', 'Test alert — matches and ready resumes will arrive here.', { tags: ['white_check_mark'] }) })],
   ['POST', /^\/api\/tailor$/, async (req) => {
@@ -562,6 +547,18 @@ const routes: [string, RegExp, Handler][] = [
     db.prepare('UPDATE queue SET body = ? WHERE id = ?').run(JSON.stringify(body), item.id);
     return { ok: true };
   }],
+  // An email slip as the desk shows it for copying into Gmail: text, a compose link, and download links for the files.
+  ['GET', /^\/api\/queue\/(\d+)\/email$/, (_q, _r, m, url) => {
+    const id = Number(m[1]);
+    const p = draftPreview(id, url.searchParams.has('a') || url.searchParams.has('none') ? { attachments: url.searchParams.getAll('a') } : {});
+    return { ...p, attachments: p.attachments.map(({ path: _path, ...a }) => a), compose: gmailComposeUrl(p),
+      files: attachable(id).map((f) => ({ path: f, name: f.split('/').pop(), url: downloadUrl(f) })) };
+  }],
+  ['GET', /^\/api\/quarantine$/, () => ({ folders: quarantined() })],
+  ['POST', /^\/api\/quarantine\/purge$/, async (req) => {
+    if ((await readBody(req)).confirm !== 'PURGE') throw new Error('Type PURGE to delete the previous candidate\'s data for good.');
+    return purgeQuarantine();
+  }],
   ['POST', /^\/api\/queue\/(\d+)\/(approve|reject|done)$/, async (req, _r, m) => decide(Number(m[1]), m[2], (await readBody(req)).edits)],
   ['GET', /^\/api\/runs$/, (_q, _r, _m, url) => db.prepare(`SELECT r.*, j.company FROM runs r LEFT JOIN jobs j ON j.id = r.job_id
       ORDER BY r.id DESC LIMIT ?`).all(Number(url.searchParams.get('limit') ?? 100))],
@@ -594,7 +591,7 @@ const routes: [string, RegExp, Handler][] = [
       const pending = join(inbox, `${randomBytes(16).toString('hex')}.pdf`);
       try {
         writeFileSync(pending, bytes, { mode: 0o600, flag: 'wx' });
-        resumeText = execFileSync(findPython() ?? 'python3', ['-I', join(ROOT, 'os/extract_pdf.py'), pending], { encoding: 'utf8', timeout: 15000, maxBuffer: 2 * 1024 * 1024 });
+        resumeText = execFileSync(findPython() ?? (isWindows ? 'python' : 'python3'), ['-I', join(ROOT, 'os/extract_pdf.py'), pending], { encoding: 'utf8', timeout: 15000, maxBuffer: 2 * 1024 * 1024 });
       } catch (error: any) {
         throw new Error(error.status === 2 ? 'This PDF has no text layer (it is a scanned image). Upload a text PDF or a DOCX.'
           : /pypdf/.test(String(error.stderr ?? error.message)) ? 'Reading PDFs needs pypdf: run npm run setup, then upload again.' : 'Could not read text from this PDF. Try a DOCX.');
@@ -604,10 +601,7 @@ const routes: [string, RegExp, Handler][] = [
       const pending = join(inbox, `${randomBytes(16).toString('hex')}.zip`);
       try {
         writeFileSync(pending, bytes, { mode: 0o600, flag: 'wx' });
-        const entries = execFileSync('unzip', ['-Z1', pending], { encoding: 'utf8', timeout: 5000, maxBuffer: 256 * 1024 });
-        const names = entries.split('\n');
-        if (!names.includes('[Content_Types].xml') || !names.includes('word/document.xml')) throw new Error('DOCX archive is missing its document parts.');
-        resumeText = execFileSync(process.env.PYTHON_BIN ?? 'python3', [join(ROOT, 'os/extract_docx.py'), pending], { encoding: 'utf8', timeout: 8000, maxBuffer: 2 * 1024 * 1024 });
+        resumeText = execFileSync(findPython() ?? (isWindows ? 'python' : 'python3'), ['-I', join(ROOT, 'os/extract_docx.py'), pending], { encoding: 'utf8', timeout: 8000, maxBuffer: 2 * 1024 * 1024 });
         if (!resumeText.trim()) throw new Error('No readable text was found in this DOCX.');
       } catch (error: any) {
         const detail = String(error.message ?? '');
@@ -645,35 +639,48 @@ const routes: [string, RegExp, Handler][] = [
       if (b.automation) c.automation = { ...c.automation, ...b.automation };
       if (b.source) {
         const { key, enabled } = b.source;
-        if (key === 'jobspy' || key === 'gmailAlerts' || key === 'webSearch' || key === 'startups' || key === 'firecrawl') (c.sources as any)[key].enabled = enabled;
+        if (key === 'firecrawlApi') c.sources.firecrawlApi = { maxCalls: 10, ...c.sources.firecrawlApi, enabled };
+        else if (key === 'rendered') c.sources.rendered = { maxPages: 15, perHostDelayMs: 2000, ...c.sources.rendered, enabled };
+        else if (key === 'jobspy' || key === 'gmailAlerts' || key === 'webSearch' || key === 'startups' || key === 'firecrawl') (c.sources as any)[key].enabled = enabled;
         else if (key === 'apis') { c.sources.apis.jsearch = enabled; c.sources.apis.adzuna = enabled; c.sources.apis.jooble = enabled; }
         else if (key in c.sources) (c.sources as any)[key] = enabled;
       }
       if (b.jobspySites) c.sources.jobspy.sites = b.jobspySites;
       if (b.alerts) c.alerts = { ...c.alerts, ...b.alerts };
-      if (b.fastlane) c.fastlane = { ...c.fastlane, ...b.fastlane };
+      if (b.fastlane) {
+        const { steps, ...rest } = b.fastlane;
+        c.fastlane = { ...c.fastlane, ...rest };
+        // Only known steps, only true/false.
+        if (steps && typeof steps === 'object') c.fastlane.steps = Object.fromEntries(Object.keys(FASTLANE_STEPS).map((k) => [k, typeof steps[k] === 'boolean' ? steps[k] : fastlaneSteps(c)[k as keyof typeof FASTLANE_STEPS]])) as any;
+      }
       if (b.inbox) c.inbox = { ...c.inbox, ...b.inbox };
+      if (b.calendar && typeof b.calendar.enabled === 'boolean') c.calendar = { enabled: b.calendar.enabled };
+      if (b.desk && typeof b.desk.lan === 'boolean') c.desk = { ...c.desk, lan: b.desk.lan };
     });
-    return { automation: cfg.automation, sources: cfg.sources, alerts: cfg.alerts, fastlane: cfg.fastlane, inbox: cfg.inbox };
+    return { automation: cfg.automation, sources: cfg.sources, alerts: cfg.alerts, fastlane: cfg.fastlane, inbox: cfg.inbox, calendar: cfg.calendar ?? { enabled: false }, desk: cfg.desk ?? { lan: false } };
   }],
-  ['POST', /^\/api\/run\/scout\/(ats|jobspy|apis|jsearch|adzuna|jooble|startups|firecrawl|remoteok|remotive|hackernews|gmail|web)$/, (_q, _r, m) => startPipeline('scout', [m[1], '--score'], `scout:${m[1]}`)],
-  ['GET', /^\/api\/config$/, () => ({ search: loadSearch(), lanUrl: lanUrl(), profile: profile(), candidate: candidateState() })],
+  ['POST', /^\/api\/run\/scout\/(ats|jobspy|apis|jsearch|adzuna|jooble|startups|firecrawl|firecrawlApi|rendered|remoteok|remotive|hackernews|gmail|web)$/, (_q, _r, m) => startPipeline('scout', [m[1], '--score'], `scout:${m[1]}`)],
+  ['GET', /^\/api\/config$/, () => ({ search: loadSearch(), lanUrl: lanUrl(), lan: { on: lanOn, wanted: Boolean(loadSearch().desk?.lan) }, profile: profile(), candidate: candidateState() })],
 ];
 
 /** Name + target line for the desk masthead, from the base resume. */
 function profile() {
-  const base = readIf(join(ROOT, 'context/base-resume.json'));
+  const base = readIf(join(CONTEXT_DIR, 'base-resume.json'));
   const r = base ? JSON.parse(base) : {};
   return { name: r.name ?? 'Your candidate' };
 }
 
+/** LAN access is off unless the user turned it on (`desk.lan` in settings, or `serve --lan`). */
+let lanOn = false;
+
 function lanUrl(port = Number(process.env.DESK_PORT ?? 4321)) {
-  const ip = Object.values(networkInterfaces()).flat().find((i) => i && i.family === 'IPv4' && !i.internal)?.address;
+  const ip = lanOn ? lanAddresses()[0] : undefined;
   return ip ? `http://${ip}:${port}/?t=${token()}` : null;
 }
 
-export function serve(port = 4321) {
+export function serve(port = 4321, lan = false) {
   process.env.DESK_PORT = String(port);
+  lanOn = lan || Boolean(loadSearch().desk?.lan);
   initCursor();
   setInterval(tick, 1000);
   setInterval(reap, 10_000);
@@ -684,6 +691,11 @@ export function serve(port = 4321) {
 
   createServer(async (req, res) => {
     const url = new URL(req.url ?? '/', 'http://desk');
+    // The Host header must name this server: a page that points its own domain at 127.0.0.1 is turned away here.
+    if (!hostAllowed(req.headers.host, port, lanOn ? lanAddresses() : [])) {
+      res.writeHead(421, { 'content-type': 'text/plain' });
+      return res.end('Unknown host. Open the desk at the address printed by `npm run desk`.');
+    }
     if (!authorized(req, url)) {
       res.writeHead(401, { 'content-type': 'text/plain' });
       return res.end('Open the LAN link printed by `npm run desk` once on this device.');
@@ -711,16 +723,16 @@ export function serve(port = 4321) {
     // Read-only access to the engine's CVs, reports and JD captures.
     if (url.pathname.startsWith('/files/engine/')) {
       const rel = decodeURIComponent(url.pathname.slice('/files/engine/'.length));
-      const path = normalize(join(ENGINE_DATA, rel));
-      const okDir = ['output', 'reports', 'jds', 'interview-prep'].some((d) => path.startsWith(join(ENGINE_DATA, d) + '/'));
+      const path = resolve(ENGINE_DATA, rel);
+      const okDir = ['output', 'reports', 'jds', 'interview-prep'].some((d) => insideDir(path, join(ENGINE_DATA, d)));
       if (!okDir || !existsSync(path) || statSync(path).isDirectory()) return json(res, { error: 'not found' }, 404);
       return serveFile(res, path);
     }
 
     // Read-only access to generated artifacts (resume PDFs, prep docs).
     if (url.pathname.startsWith('/files/')) {
-      const path = normalize(join(OUTPUT_DIR, decodeURIComponent(url.pathname.slice('/files/'.length))));
-      if (!path.startsWith(OUTPUT_DIR) || !existsSync(path) || statSync(path).isDirectory()) return json(res, { error: 'not found' }, 404);
+      const path = resolve(OUTPUT_DIR, decodeURIComponent(url.pathname.slice('/files/'.length)));
+      if (!insideDir(path, OUTPUT_DIR) || !existsSync(path) || statSync(path).isDirectory()) return json(res, { error: 'not found' }, 404);
       return serveFile(res, path);
     }
 
@@ -739,11 +751,13 @@ export function serve(port = 4321) {
       return res.end('Desk not built yet: cd desk && npm install && npm run build');
     }
     const file = resolve(dist, '.' + url.pathname);
-    if (file.startsWith(dist) && existsSync(file) && statSync(file).isFile()) return serveFile(res, file);
+    if (insideDir(file, dist) && existsSync(file) && statSync(file).isFile()) return serveFile(res, file);
     return serveFile(res, join(dist, 'index.html'));
-  }).listen(port, '0.0.0.0', () => {
+  // Local-only unless LAN access was turned on: then, and only then, other devices on the network can reach the desk.
+  }).listen(port, lanOn ? '0.0.0.0' : '127.0.0.1', () => {
     console.log(`Desk:  http://localhost:${port}`);
-    const lan = lanUrl(port);
-    if (lan) console.log(`Phone: ${lan}   (open once on your phone; same Wi-Fi)`);
+    const url = lanUrl(port);
+    if (url) console.log(`Phone: ${url}   (open once on your phone; same Wi-Fi)`);
+    else console.log('LAN access is off. Turn it on under Profile → Usage & data, or start with: node os/cli.ts serve --lan');
   });
 }

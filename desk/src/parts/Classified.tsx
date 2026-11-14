@@ -1,4 +1,4 @@
-import { formatPay, type MatchRow } from '../api';
+import { formatPay, money, type MatchRow } from '../api';
 import { platformName } from './platform';
 
 /** One number for a role however far it got: the full evaluation, else the quick review, else the legacy 0–100 fit. */
@@ -21,7 +21,7 @@ export function payOf(j: MatchRow) {
 }
 
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
-/** Where the role is, said once: "Remote · India", "Remote · Worldwide", "Bengaluru". Never "Remote · Remote only". */
+/** Where the role is, said once: "Remote · Canada", "Remote · Worldwide", "Toronto". Never "Remote · Remote only". */
 export function placeOf(j: MatchRow) {
   const parts = (j.location ?? '').split(/[,/;|]+/).map((p) => p
     .replace(/[()[\]]/g, ' ')
@@ -43,20 +43,33 @@ export function yearsAsked(text?: string | null): { min: number; max?: number } 
 }
 export const yearsLabel = (y: { min: number; max?: number } | null) => (y ? (y.max ? `${y.min}–${y.max} yrs` : `${y.min}+ yrs`) : 'Not stated');
 
-const OPEN_TO_INDIA = /india|worldwide|anywhere|global|apac|asia|emea/i;
-const REGION_ONLY = /\b(us|usa|united states|canada|europe|eu|uk|united kingdom|germany|latam|americas|australia|new york|san francisco|california)\b/i;
-const INDIA_CITY = /india|bengaluru|bangalore|mumbai|pune|hyderabad|chennai|delhi|gurgaon|gurugram|noida|kolkata|ahmedabad|kochi|jaipur|chandigarh|indore|coimbatore/i;
+const WORLDWIDE = /worldwide|anywhere|global/i;
 
-/** The checks a quick-reviewed role can be held to before a full evaluation: where, pay, years, description. */
-export function quickChecks(j: MatchRow, description: string | null | undefined, rules: { floor?: number; experience?: string }) {
+export interface Rules { floor?: number; currency?: string; experience?: string; country?: string; locations?: string[] }
+
+/** The checks a quick-reviewed role can be held to before a full evaluation: where, pay, years, description. Only against what the profile states. */
+export function quickChecks(j: MatchRow, description: string | null | undefined, rules: Rules) {
   const loc = j.location ?? '';
   const out: { criterion: string; status: 'met' | 'unmet' | 'unknown' }[] = [];
-  if (isRemote(j)) out.push(OPEN_TO_INDIA.test(loc) ? { criterion: 'Remote, open to India', status: 'met' } : REGION_ONLY.test(loc) ? { criterion: `Remote, limited to ${placeOf(j)?.replace(/^Remote · /, '')}`, status: 'unmet' } : { criterion: 'Remote; the countries it hires in are not stated', status: 'unknown' });
-  else out.push(INDIA_CITY.test(loc) ? { criterion: `Office in India (${placeOf(j)})`, status: 'met' } : loc ? { criterion: `Office outside India (${placeOf(j)})`, status: 'unmet' } : { criterion: 'Location not stated', status: 'unknown' });
+  const home = [rules.country, ...(rules.locations ?? [])].filter((p): p is string => Boolean(p));
+  const atHome = home.some((p) => loc.toLowerCase().includes(p.toLowerCase()));
+  const here = rules.country || 'your locations';
+  const where = placeOf(j)?.replace(/^Remote( · )?/, '');
+  if (isRemote(j)) {
+    out.push(WORLDWIDE.test(loc) || atHome ? { criterion: `Remote, open to ${here}`, status: 'met' }
+      : where && home.length ? { criterion: `Remote, limited to ${where}`, status: 'unmet' }
+        : { criterion: 'Remote; the countries it hires in are not stated', status: 'unknown' });
+  } else {
+    out.push(!loc ? { criterion: 'Location not stated', status: 'unknown' }
+      : !home.length ? { criterion: `Office in ${placeOf(j)}; your country is not set on Profile`, status: 'unknown' }
+        : atHome ? { criterion: `Office in ${here} (${placeOf(j)})`, status: 'met' } : { criterion: `Office outside ${here} (${placeOf(j)})`, status: 'unmet' });
+  }
   if (rules.floor) {
-    const inr = (j.currency ?? 'INR').toUpperCase() === 'INR' ? (j.salary_max ?? j.salary_min) : null;
-    const lpa = (rules.floor / 100000).toFixed(0);
-    out.push(inr && inr >= 100000 ? { criterion: inr >= rules.floor ? `Pay reaches your ${lpa} LPA floor` : `Pay tops out below your ${lpa} LPA floor`, status: inr >= rules.floor ? 'met' : 'unmet' } : { criterion: payOf(j) ? `Pay stated as ${payOf(j)}; check it against ${lpa} LPA` : `Pay not stated; your floor is ${lpa} LPA`, status: 'unknown' });
+    const floor = money(rules.floor, rules.currency);
+    const same = Boolean(j.currency && rules.currency) && j.currency!.toUpperCase() === rules.currency!.toUpperCase();
+    const top = same ? (j.salary_max ?? j.salary_min) : null;
+    out.push(top ? { criterion: top >= rules.floor ? `Pay reaches your ${floor} floor` : `Pay tops out below your ${floor} floor`, status: top >= rules.floor ? 'met' : 'unmet' }
+      : { criterion: payOf(j) ? `Pay stated as ${payOf(j)}; check it against ${floor}` : `Pay not stated; your floor is ${floor}`, status: 'unknown' });
   }
   const y = yearsAsked(description);
   const cap = Number((rules.experience ?? '').split(/[-–]/).pop()) || null;
