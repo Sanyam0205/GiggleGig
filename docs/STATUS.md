@@ -13,6 +13,7 @@ Hardening and verification of the uncommitted work. No new features until the op
 - Phases A–H of the plan, 2026-11-12 (details: [history.md](history.md)).
 - 2026-11-14: BeBee roles filtered at ingest; closed LinkedIn roles skipped (`node os/cli.ts closed`). UNVERIFIED on a real closed page (G-35).
 - 2026-11-15: docs workflow repaired; decided items moved to [decisions.md](decisions.md).
+- 2026-11-15: Stop hook (`.claude/settings.json`, `.claude/hooks/status-check.mjs`) blocks once when a changed code/config file is newer than this file. Pipe-tested with five cases; not yet seen firing in a live session.
 
 ## Next steps
 
