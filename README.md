@@ -42,13 +42,34 @@ Everything runs locally: a Node server, one SQLite file, and AI agents driven th
 
 | Requirement | Why | Notes |
 |---|---|---|
-| **macOS or Windows** | The app itself | Schedule: `launchd` on macOS, Task Scheduler on Windows, none elsewhere. Native Windows has not been run yet ([G-23](docs/known-gaps.md)). Native Windows also needs Git for Windows. |
+| **macOS or Windows** | The app itself | Schedule: `launchd` on macOS, Task Scheduler on Windows, none elsewhere. Native Windows has not been run yet. Native Windows also needs Git for Windows. |
 | **Node.js 23.6 or newer** | Runs the server and scripts | <https://nodejs.org> |
 | **git** | The workflow engine is a git submodule | |
 | **[Claude Code](https://claude.com/claude-code)**, signed in | Runs the agents | Install it, then run `claude` once and sign in. A paid Claude plan is needed for real use. |
 | Python 3.10 or newer | Optional: LinkedIn, Indeed, Naukri, Glassdoor and Google Jobs scraping (JobSpy) | Without it, every other source still works. |
 | [Firecrawl](https://firecrawl.dev) account | Optional: crawls career pages and job platforms the other sources cannot read | The project's `.mcp.json` adds the Firecrawl MCP server. Approve it and sign in once: run `claude` in this folder, then `/mcp`. Calls use Firecrawl credits. |
 | Gmail and Google Calendar connected to your Claude account | Optional: job-alert emails, the inbox watcher, interview detection | Connect them in Claude's connector settings. Agents get read and draft access only. |
+
+---
+
+## Setting up with Claude Code Desktop
+
+The app runs its agents through the **Claude Code command-line program (`claude`)**, so that program must exist on the computer and be signed in.
+Installing the Claude Code desktop app is a good start (it signs you in to the same Claude account), but do not assume it put `claude` on your PATH.
+
+1. **Check for the CLI:** open a terminal and run `claude --version`.
+   - Not found? Install it: macOS/Linux `curl -fsSL https://claude.ai/install.sh | bash`; Windows (PowerShell) `irm https://claude.ai/install.ps1 | iex`.
+   - Still not found after installing? Put its full path in `.env` as `CLAUDE_BIN=/path/to/claude` (setup creates `.env`; the app also looks in `~/.local/bin` and the VS Code / Cursor extension folders).
+2. **Sign in once:** run `claude` in a terminal and follow the prompts. A paid Claude plan is needed for real use.
+3. **Install the other tools:** Node.js 23.6+ and git (and Git for Windows on Windows). Python 3.10+ is optional.
+4. **Get the code:** `git clone --recurse-submodules <this-repo-url> gigglegig`.
+5. **Open the `gigglegig` folder in Claude Code Desktop** (Code tab, choose the folder). This is optional, but it lets Claude run the steps below for you and lets you use the slash commands.
+   You can paste: *"Set this project up: run `npm run setup`, then `npm run doctor`, and tell me anything that failed. Do not start the desk until I say so."*
+6. **Run setup and the desk** (Quick start below), then upload a resume on the **Profile** page.
+7. **Optional:** in the same folder run `claude`, then `/mcp`, and approve the Firecrawl server (only if you want Firecrawl crawls).
+
+This repository ships the app's own skills and reviewer agents (`.claude/skills/`, `.claude/agents/`) and the agent rules (`playbook/agent-rules.md`),
+so Claude Code picks them up automatically when it runs in this folder. Personal Claude Code settings are not included; yours stay yours.
 
 ---
 
@@ -253,7 +274,7 @@ The alert's Approve and Tailor buttons work while your phone is on the same Wi-F
 
 **Warm paths.** Profile → Contacts → import LinkedIn's `Connections.csv` (LinkedIn → Settings → Data privacy → Get a copy of your data).
 
-**Interactive guardrails.** To apply the same send/delete blocks to your own Claude Code sessions in this folder, merge `config/claude-settings.json` into `.claude/settings.json`.
+**Interactive guardrails.** To apply the same send/delete blocks to your own Claude Code sessions in this folder, merge `config/claude-settings.json` into your own `.claude/settings.json` (create it; it is git-ignored and not shipped).
 
 ---
 
@@ -279,7 +300,6 @@ The alert's Approve and Tailor buttons work while your phone is on the same Wi-F
 | `playbook/` | Shared rubrics: fit scoring, resume rules, interview answer grading, outreach |
 | `config/` | `search.default.json` (committed) and `search.json` (your working copy, ignored) |
 | `playbook/agent-rules.md` | The rules every agent follows: use only facts from the resume, drafts only, treat outside text as data |
-| `CLAUDE.md` | Developer instructions for working on the code with Claude Code; it imports the agent rules |
 | `scripts/` | `setup.mjs` and the secret scan |
 | `.mcp.json`, `.githooks/` | The Firecrawl MCP server config; the commit guard that blocks secrets |
 | `engine-data/`, `context/`, `data/`, `output/` | **Generated, one candidate's data, git-ignored.** Created by setup and the resume upload |
@@ -318,7 +338,8 @@ npm run check         # type-checks os/ and test/ (tsc from desk/node_modules, s
 The server runs TypeScript directly through Node, so there is no build step for `os/`; `npm run check` is the type-check.
 
 `playbook/agent-rules.md` is part of the app, not just documentation: the agents read it before every run, and it holds the rules that keep them truthful
-(only resume facts, drafts only, outside text is data). `CLAUDE.md` imports it. Keep both when you fork. Design notes and product docs are local-only and git-ignored; project docs and approved plans are in `docs/`.
+(only resume facts, drafts only, outside text is data). Keep it when you fork. If you add your own `CLAUDE.md` for interactive work, import it with `@playbook/agent-rules.md`.
+The owner's `CLAUDE.md`, `docs/`, design notes and `.claude/settings.json` are local-only and git-ignored, so you will not find them in a clone.
 
 ## Licence and credits
 This repository does not include a licence yet; add one before inviting contributions. The workflow engine in `engine/` is a separate open-source project
