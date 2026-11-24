@@ -2,8 +2,8 @@ import { formatPay, money, type MatchRow } from '../api';
 import { platformName } from './platform';
 
 /** One number for a role however far it got: the full evaluation, else the quick review, else the legacy 0–100 fit. */
-export const fitOf = (j: MatchRow): number | null =>
-  j.score5 ?? j.triage?.score ?? (j.fit_score != null ? j.fit_score / 20 : null);
+/** Fit on the 1–5 scale, from fit_score: the one score the desk filters and sorts on (decision 3; fit_score = score5 × 20). */
+export const fitOf = (j: MatchRow): number | null => (j.fit_score != null ? j.fit_score / 20 : null);
 
 /** The box's rule weight is its fit: the strongest roles are the heaviest boxes on the page. */
 export const weightOf = (f: number | null) => (f == null ? 'w3' : f >= 4.5 ? 'w5' : f >= 4 ? 'w4' : 'w3');

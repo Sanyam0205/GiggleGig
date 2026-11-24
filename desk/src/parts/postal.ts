@@ -2,17 +2,17 @@ import type { QueueItem } from '../api';
 
 // Consignment numbers: JS-<kind code>-<job id head>-<queue id>, printed small and tabular on every slip.
 const KIND_CODE: Record<string, string> = {
-  application: 'AP', referral: 'RF', connection: 'CN', 'hiring-manager': 'HM', email: 'EM', 'thank-you': 'TY', followup: 'FU',
+  application: 'AP', referral: 'RF', connection: 'CN', 'hiring-manager': 'HM', email: 'EM', 'thank-you': 'TY', followup: 'FU', 'status-change': 'SC',
 };
 
 export const KIND_LABEL: Record<string, string> = {
   application: 'Application', referral: 'Referral ask', connection: 'Connection batch', 'hiring-manager': 'Hiring manager',
-  email: 'Email', 'thank-you': 'Thank-you note', followup: 'Follow-up',
+  email: 'Email', 'thank-you': 'Thank-you note', followup: 'Follow-up', 'status-change': 'Status from email',
 };
 
 /** Rough minutes each kind of slip takes you, for the notice board's daily time budget. */
 export const KIND_MINUTES: Record<string, number> = {
-  application: 10, referral: 4, connection: 12, 'hiring-manager': 5, email: 3, 'thank-you': 3, followup: 2,
+  application: 10, referral: 4, connection: 12, 'hiring-manager': 5, email: 3, 'thank-you': 3, followup: 2, 'status-change': 1,
 };
 
 export function consignment(q: Pick<QueueItem, 'id' | 'kind' | 'job_id'>) {

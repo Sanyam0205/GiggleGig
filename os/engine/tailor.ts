@@ -4,7 +4,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { db, setJobStatus } from '../db.ts';
-import { addQueue, getJob, jobDir, writeJd } from '../store.ts';
+import { getJob, jobDir, putApplicationSlip, writeJd } from '../store.ts';
 import { runAgent } from '../agent.ts';
 import { loadSearch } from '../config.ts';
 import { findPython, ROOT } from '../paths.ts';
@@ -24,6 +24,15 @@ export function pdfFor(reportNum: string) {
     .filter((c) => c[0].replace(/^0+/, '') === reportNum.replace(/^0+/, '') && (!c[5] || c[5] === 'cv'));
   const last = rows.at(-1);
   return last ? { pdf: join(ENGINE_DATA, last[1]), html: last[2] ? join(ENGINE_DATA, last[2]) : null, date: last[4] } : null;
+}
+
+/** The fact check every CV must pass before it is queued (agent rule 1). Fails closed: no file, a failed or timed-out
+ * check all block. Returns why it blocked, or null when the CV may ship. */
+export async function factGate(file: string | null | undefined): Promise<string | null> {
+  if (!file || !existsSync(file)) return 'no CV text to fact-check; CV not shipped';
+  const facts = await engineScript('verify-cv-facts.mjs', [file], { timeoutMs: 60_000 });
+  if (facts.code === 0) return null;
+  return `fact check blocked this CV: ${(facts.stdout + facts.stderr).trim().split('\n').slice(-3).join(' ').slice(0, 300)}`;
 }
 
 const REVIEWS = {
@@ -106,17 +115,15 @@ End with one line: TAILORED: pdf=<path> | coverage=<percent or ?> | gaps=<comma 
   const out = pdfFor(String(job.report_num));
   // An earlier CV for this report must never pass as the result of this run.
   if (!out || !existsSync(out.pdf) || statSync(out.pdf).mtimeMs < started) return { error: r.error ?? 'no new PDF produced' };
-  if (out.html && existsSync(out.html)) {
-    const facts = await engineScript('verify-cv-facts.mjs', [out.html], { timeoutMs: 60_000 });
-    if (facts.code !== 0) return { error: `fact check blocked this CV: ${(facts.stdout + facts.stderr).trim().split('\n').slice(-3).join(' ').slice(0, 300)}` };
-  }
-  return { r, out };
+  const blocked = await factGate(out.html);
+  if (blocked) return { error: blocked };
+  return { r, out: { ...out, html: out.html! } };
   };
 
   let made = await render(notes ? `The candidate's instructions: ${notes}` : undefined);
   if ('error' in made) return putBack(made.error!);
   // Three readers before you see it; real problems get one revision, always under the same fact check.
-  const reviews = made.out.html ? await reviewCv(jobId, made.out.html) : [];
+  const reviews = await reviewCv(jobId, made.out.html);
   const findings = reviews.filter((rv) => rv.verdict === 'fix')
     .flatMap((rv) => (rv.issues ?? []).map((i: any) => `${rv.reviewer}: ${i.where ? `${i.where}: ` : ''}${i.problem} → ${i.fix}`)).slice(0, 12);
   let changesFromReview: string[] = [];
@@ -126,25 +133,21 @@ End with one line: TAILORED: pdf=<path> | coverage=<percent or ?> | gaps=<comma 
     if (!('error' in again)) { made = again; changesFromReview = findings; }
   }
   const { r, out } = made;
-  const docx = out.html ? writeDocx(out.html) : null;
+  const docx = writeDocx(out.html);
   const line = /TAILORED:\s*pdf=([^|]+)\|\s*coverage=([^|]+)\|\s*gaps=(.*)$/m.exec(r.text);
   const coverage = line ? Number.parseFloat(line[2]) : NaN;
   const gaps = line && line[3].trim() !== 'none' ? line[3].split(',').map((g) => ({ requirement: g.trim(), suggestion: 'not in the CV: add real evidence to the candidate profile if you have it' })) : [];
   const summary = job.report_path ? parseReport(job.report_path).summary : null;
   const body = {
     applyUrl: job.apply_url ?? job.url, engine: true, report: job.report_num,
-    pdf: `engine/${urlPath(out.pdf.slice(ENGINE_DATA.length + 1))}`, html: out.html ? `engine/${urlPath(out.html.slice(ENGINE_DATA.length + 1))}` : null,
+    pdf: `engine/${urlPath(out.pdf.slice(ENGINE_DATA.length + 1))}`, html: `engine/${urlPath(out.html.slice(ENGINE_DATA.length + 1))}`,
     docx: docx ? `engine/${urlPath(docx.slice(ENGINE_DATA.length + 1))}` : null,
     fit: job.score5 ?? null, decision: job.decision, coverage: Number.isFinite(coverage) ? Math.round(coverage) : null, gaps,
     strengths: summary?.top_strengths ?? [], hardStops: summary?.hard_stops ?? [], notes: r.text.slice(-1200),
   };
   writeFileSync(join(jobDir(jobId), 'review.json'), JSON.stringify({ reviews, changesFromReview, gaps, coverage: body.coverage }, null, 2));
-  const open = db.prepare(`SELECT id, body FROM queue WHERE kind = 'application' AND job_id = ? AND status IN ('pending','approved')`).get(jobId) as any;
-  if (open) db.prepare('UPDATE queue SET body = ? WHERE id = ?').run(JSON.stringify({ ...JSON.parse(open.body), ...body }), open.id);
-  else {
-    const qid = addQueue('application', jobId, `${job.title} · ${job.company}`, body);
-    void alertSlip(qid, `CV ready · ${job.company}`, `${job.title}\n${job.score5?.toFixed?.(1) ?? '?'}/5 · ${job.decision ?? ''}. Approve to open the apply page.`);
-  }
-  setJobStatus(jobId, 'awaiting-approval', `CV ready · coverage ${body.coverage ?? '?'}`);
+  const slip = putApplicationSlip(jobId, `${job.title} · ${job.company}`, body);
+  if (slip.created) void alertSlip(slip.id, `CV ready · ${job.company}`, `${job.title}\n${job.score5?.toFixed?.(1) ?? '?'}/5 · ${job.decision ?? ''}. Approve to open the apply page.`);
+  setJobStatus(jobId, 'awaiting-approval', `CV ready · coverage ${body.coverage ?? '?'}${slip.approvalCleared ? ' · new CV, approve again' : ''}`);
   return { ok: true, pdf: out.pdf, coverage: body.coverage };
 }

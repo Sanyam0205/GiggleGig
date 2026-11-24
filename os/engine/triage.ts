@@ -37,7 +37,7 @@ async function triageNow(limit: number, ids?: string[]) {
   for (let i = 0; i < jobs.length; i += cfg.engine.triageBatch) batches.push(jobs.slice(i, i + cfg.engine.triageBatch));
   run.log(`Triage of ${jobs.length} role(s) in ${batches.length} batch(es), threshold ${threshold}`);
 
-  const put = db.prepare(`UPDATE jobs SET triage = ?, fit_score = COALESCE(score5 * 20, ?), updated_at = datetime('now') WHERE id = ?`);
+  const put = db.prepare(`UPDATE jobs SET triage = ?, fit_score = COALESCE(ROUND(score5 * 20), ?), updated_at = datetime('now') WHERE id = ?`);
   const counts: Record<string, number> = {};
   const failures: string[] = [];
   await pool(batches, 2, async (batch) => {

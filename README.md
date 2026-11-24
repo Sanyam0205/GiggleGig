@@ -299,6 +299,7 @@ The alert's Approve and Tailor buttons work while your phone is on the same Wi-F
 | `Desk not built yet` | `npm run desk:build` |
 | No LinkedIn / Indeed results | Python 3.10+ and `.venv` are needed. Re-run `npm run setup`. These sites rate-limit; fewer queries and locations help. |
 | CVs have no PDF | `cd engine/career-ops && npx playwright install chromium` |
+| `npm run doctor` says "Playwright test browser … missing" | `cd engine/career-ops && npx playwright install chromium-headless-shell` (the build must match the engine's Playwright, not a newer one) |
 | `engine/career-ops` is empty | `git submodule update --init` |
 | A run is stuck | Open the **Agents** drawer and press **Stop** (or **Stop all**). Stuck jobs return to their previous stage on their own. |
 | Port 4321 is in use | `node os/cli.ts serve --port 4400` |
@@ -312,8 +313,9 @@ The alert's Approve and Tailor buttons work while your phone is on the same Wi-F
 npm run desk:dev      # desk with hot reload on :5173, proxying the API on :4321 (run `npm run desk` too)
 npm run desk:build    # type-checks and builds
 npm test              # Vitest suite; always runs on a temporary data root, never your real data
+npm run check         # type-checks os/ and test/ (tsc from desk/node_modules, strict off)
 ```
-The server runs TypeScript directly through Node, so there is no build step for `os/`.
+The server runs TypeScript directly through Node, so there is no build step for `os/`; `npm run check` is the type-check.
 
 `playbook/agent-rules.md` is part of the app, not just documentation: the agents read it before every run, and it holds the rules that keep them truthful
 (only resume facts, drafts only, outside text is data). `CLAUDE.md` imports it. Keep both when you fork. Design notes and product docs are local-only and git-ignored; project docs and approved plans are in `docs/`.

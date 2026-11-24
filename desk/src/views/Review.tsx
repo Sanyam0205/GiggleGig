@@ -27,7 +27,7 @@ export function Review({ openId }: { openId?: string }) {
 
   const rows = useMemo(() => (data ?? [])
     .filter((j) => (view === 'all' ? j.status !== 'filtered' : !DONE.includes(j.status)))
-    .filter((j) => view !== 'passed' || j.triage?.verdict === 'PASS' || (j.score5 ?? 0) >= 3.5)
+    .filter((j) => view !== 'passed' || j.triage?.verdict === 'PASS' || (j.fit_score ?? 0) >= 70)
     .filter((j) => view !== 'evaluated' || Boolean(j.report_num))
     .filter((j) => (!only.remote || isRemote(j)) && (!only.onsite || !isRemote(j)) && (!only.pay || Boolean(payOf(j))) && (!only.jd || (j as any).jd_status === 'full'))
     .sort((a, b) => (fitOf(b) ?? 0) - (fitOf(a) ?? 0)), [data, view, only]);

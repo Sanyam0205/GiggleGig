@@ -27,7 +27,6 @@ output/
 *.log
 
 # Local-only notes: design system, product brief, hosting plan, old design sketches, design-tool cache.
-# (CLAUDE.md is NOT ignored: the agents read it at run time.)
 DESIGN.md
 PRODUCT.md
 PLAN.md
@@ -35,3 +34,9 @@ design/
 .impeccable/
 scripts/*bakeoff*.mjs
 data/bakeoff/
+# Owner's own workflow: dev docs, Claude Code instructions and hooks.
+# (.claude/skills and .claude/agents stay tracked: the app's agent runs need them.)
+CLAUDE.md
+docs/
+.claude/settings.json
+.claude/hooks/

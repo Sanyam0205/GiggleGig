@@ -97,6 +97,54 @@ describe('slip decisions', () => {
   it('rejects an unknown action', () => {
     expect(() => decide(addQueue('email', null, 't', {}), 'send')).toThrow(/unknown action/);
   });
+
+  it('a second "done" fails instead of scheduling the follow-ups twice (G-38)', () => {
+    const id = newJob();
+    const q = addQueue('referral', id, 'Referral ask', { body: 'hi', sequence: { next: [{ afterDays: 4, body: 'nudge' }] } });
+    decide(q, 'approve');
+    decide(q, 'done');
+    expect(() => decide(q, 'done')).toThrow(/already done/);
+    expect(db.prepare(`SELECT COUNT(*) n FROM queue WHERE kind = 'followup' AND job_id = ?`).get(id)).toEqual({ n: 1 });
+  });
+
+  it('a rejected slip cannot be approved, so its skipped job stays skipped', () => {
+    const id = newJob();
+    const q = addQueue('application', id, 't', {});
+    decide(q, 'reject');
+    expect(() => decide(q, 'approve')).toThrow(/already rejected/);
+    expect(jobStatus(id)).toBe('skipped');
+  });
+
+  it('an application must be approved before it is marked applied; follow-ups and referrals need not be', () => {
+    const id = newJob();
+    const app = addQueue('application', id, 't', {});
+    expect(() => decide(app, 'done')).toThrow(/already pending; cannot done/);
+    expect(jobStatus(id)).not.toBe('applied');
+    expect(decide(addQueue('followup', null, 'f', { body: 'x' }), 'done')).toEqual({ status: 'done' });
+    expect(decide(addQueue('referral', newJob(), 'r', { body: 'x' }), 'done')).toEqual({ status: 'done' });
+    expect(() => decide(addQueue('email', null, 'e', { body: 'x' }), 'done')).toThrow(/cannot done/);
+  });
+
+  it('the desk\'s "I sent it: mark sent" closes a pending email slip of any kind, but never an application', () => {
+    for (const kind of ['email', 'thank-you', 'hiring-manager'] as const) {
+      expect(decide(addQueue(kind, null, kind, { channel: 'email', to: 'a@example.test', body: 'x' }), 'done')).toEqual({ status: 'done' });
+    }
+    const id = newJob();
+    expect(() => decide(addQueue('application', id, 'a', { channel: 'email' }), 'done')).toThrow(/cannot done/);
+    expect(jobStatus(id)).not.toBe('applied');
+  });
+
+  it('accepts only message-text edits, and only on an open slip (G-40)', () => {
+    const q = addQueue('email', null, 'e', { to: 'a@example.test', body: 'old' });
+    expect(() => decide(q, 'approve', { to: 'attacker@example.test' })).toThrow(/only the message text/);
+    expect(() => decide(q, 'approve', { body: 42 })).toThrow(/only the message text/);
+    expect(slip(q)).toMatchObject({ status: 'pending', body: { to: 'a@example.test', body: 'old' } });
+    decide(q, 'approve', { body: 'new' });
+    expect(slip(q).body).toEqual({ to: 'a@example.test', body: 'new' });
+    decide(q, 'done');
+    expect(() => decide(q, 'reject', { body: 'late' })).toThrow(/already done/);
+    expect(slip(q).body.body).toBe('new');
+  });
 });
 
 describe('email slips are prepared for the user to send by hand', () => {

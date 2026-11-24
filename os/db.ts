@@ -1,7 +1,7 @@
 import { DatabaseSync } from 'node:sqlite';
-import { existsSync, mkdirSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { DATA_DIR, DATA_ROOT, DB_PATH } from './paths.ts';
+import { DATA_DIR, DATA_ROOT, DB_PATH, LIVE_CONFIG_DIR } from './paths.ts';
 import { pidAlive } from './platform.ts';
 
 mkdirSync(DATA_DIR, { recursive: true });
@@ -133,7 +133,6 @@ const MIGRATIONS = ['ALTER TABLE queue ADD COLUMN due_at TEXT', 'ALTER TABLE run
   'ALTER TABLE jobs ADD COLUMN triage TEXT',
   'ALTER TABLE jobs ADD COLUMN engine_status TEXT',
   'CREATE INDEX IF NOT EXISTS jobs_report ON jobs(report_num)',
-  'ALTER TABLE runs ADD COLUMN provider TEXT',
   // The report number an evaluation has reserved but not finished, so a tracker sync never mistakes it for an outside report.
   'ALTER TABLE jobs ADD COLUMN pending_report TEXT',
   // One key per posting from its link (a board's job id where there is one), so the same posting never shows twice.
@@ -150,15 +149,44 @@ const pending = MIGRATIONS.filter((sql) => {
   const m = /^ALTER TABLE (\w+) ADD COLUMN (\w+)/.exec(sql);
   return m ? !hasColumn(m[1], m[2]) : false;
 });
-if (pending.length && (db.prepare('SELECT COUNT(*) n FROM jobs').get() as { n: number }).n > 0) {
+/** A copy of the database in data/backups/ before a migration changes it (only when it holds jobs). */
+function backupBeforeMigration() {
+  if ((db.prepare('SELECT COUNT(*) n FROM jobs').get() as { n: number }).n === 0) return;
   const dir = join(DATA_DIR, 'backups');
   mkdirSync(dir, { recursive: true });
   const file = join(dir, `jobs-${new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19)}-before-migration.db`);
-  db.exec(`VACUUM INTO '${file.replace(/'/g, "''")}'`);
+  if (!existsSync(file)) db.exec(`VACUUM INTO '${file.replace(/'/g, "''")}'`);
 }
+if (pending.length) backupBeforeMigration();
 for (const sql of MIGRATIONS) {
   try { db.exec(sql); } catch { /* already migrated */ }
 }
+
+const CODEX_ROUTE_KEYS = ['provider', 'effort', 'fallback'];
+
+/** G-22: remove what the Codex era left behind, once, after backing up what it changes: the always-"claude" runs.provider
+ * column, the limits:codex usage row, and provider/effort/fallback keys in agents.routes of config/search.json. */
+export function migrateCodexEra() {
+  const column = hasColumn('runs', 'provider');
+  const kv = Boolean(db.prepare(`SELECT 1 FROM kv WHERE key = 'limits:codex'`).get());
+  const cfgPath = join(LIVE_CONFIG_DIR, 'search.json');
+  const cfg = existsSync(cfgPath) ? JSON.parse(readFileSync(cfgPath, 'utf8')) : null;
+  const routes: Record<string, Record<string, unknown>> = cfg?.agents?.routes ?? {};
+  const stale = Object.values(routes).some((r) => r && CODEX_ROUTE_KEYS.some((k) => k in r));
+  if (!column && !kv && !stale) return { changed: false };
+  if (column || kv) backupBeforeMigration();
+  if (column) db.exec('ALTER TABLE runs DROP COLUMN provider');
+  if (kv) db.prepare(`DELETE FROM kv WHERE key = 'limits:codex'`).run();
+  if (stale) {
+    const dir = join(DATA_DIR, 'backups');
+    mkdirSync(dir, { recursive: true });
+    copyFileSync(cfgPath, join(dir, `search-${new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19)}-before-migration.json`));
+    for (const r of Object.values(routes)) for (const k of CODEX_ROUTE_KEYS) if (r) delete r[k];
+    writeFileSync(cfgPath, JSON.stringify(cfg, null, 2) + '\n');
+  }
+  return { changed: true, column, kv, routes: stale };
+}
+migrateCodexEra();
 
 /** Listeners for status moves (the career-ops bridge mirrors them into its tracker). */
 export const statusHooks: ((jobId: string, status: string, note?: string) => void)[] = [];

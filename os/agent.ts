@@ -142,8 +142,8 @@ function onClaudeLine(msg: any, runId: number, route: AgentRoute, s: RunState, q
 
 function runOnce<T>(opts: AgentOptions, route: AgentRoute): Promise<AgentResult<T>> {
   const { lastInsertRowid } = db
-    .prepare('INSERT INTO runs (agent, job_id, model, provider, owner_pid) VALUES (?, ?, ?, ?, ?)')
-    .run(opts.agent, opts.jobId ?? null, route.model, 'claude', process.pid);
+    .prepare('INSERT INTO runs (agent, job_id, model, owner_pid) VALUES (?, ?, ?, ?)')
+    .run(opts.agent, opts.jobId ?? null, route.model, process.pid);
   const runId = Number(lastInsertRowid);
   const s: RunState = { text: '' };
 

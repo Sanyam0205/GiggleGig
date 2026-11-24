@@ -41,7 +41,7 @@ export function addCountrySources() {
   });
 }
 
-export async function intake(file: string, update = false) {
+export async function intake(file: string, update = false): Promise<{ ok: boolean; error?: string }> {
   const run = startRun('intake');
   setCandidateState('intake');
   const since = Date.now();

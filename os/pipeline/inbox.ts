@@ -4,7 +4,7 @@ import { GMAIL_READ, runAgent, startRun } from '../agent.ts';
 import { loadSearch } from '../config.ts';
 import { push } from '../notify.ts';
 import { normCompany } from './ingest.ts';
-import { GMAIL_NOT_CONFIRMED, gmailAcknowledged } from '../store.ts';
+import { addQueue, GMAIL_NOT_CONFIRMED, gmailAcknowledged } from '../store.ts';
 
 const SCHEMA = {
   type: 'object',
@@ -30,6 +30,23 @@ const SCHEMA = {
 };
 
 const ACTIVE = ['awaiting-approval', 'approved', 'applied', 'referral-pending', 'referred', 'interviewing', 'offer'];
+
+// Email is external content (agent rule 2), so what it may change is limited (G-39, decided 2026-11-16):
+// forward moves on a job already applied for happen on their own; rejections, offers and any move on a job not yet
+// applied for wait for the user's approval on a status-change slip; a move backwards never happens.
+const TARGET: Record<string, string> = { 'application-received': 'applied', assessment: 'interviewing', interview: 'interviewing', rejection: 'rejected', offer: 'offer' };
+const RANK: Record<string, number> = { applied: 1, interviewing: 2, offer: 3 };
+const CONFIRM = new Set(['rejected', 'offer']);
+
+/** What an email of this kind may do to a job at this status. */
+export function emailMove(status: string, kind: string): { target?: string; how: 'auto' | 'confirm' | 'none' } {
+  const target = TARGET[kind];
+  if (!target || status === target) return { target, how: 'none' };
+  if (CONFIRM.has(target)) return { target, how: 'confirm' };
+  const from = RANK[status] ?? 0;
+  if (RANK[target] <= from) return { target, how: 'none' };
+  return { target, how: from === 0 ? 'confirm' : 'auto' };
+}
 
 export function watchInbox() {
   return withLock('inbox', { events: 0, busy: true } as any, watchNow);
@@ -74,20 +91,26 @@ Return one event per thread with its thread id, classified by its newest message
     run.log(`${e.kind} · ${e.company}${job ? ` → ${job.title}` : ' (not in pipeline)'} · ${e.summary}`);
 
     if (job) {
-      if (e.kind === 'rejection') setJobStatus(job.id, 'rejected', e.summary);
-      if (e.kind === 'offer') setJobStatus(job.id, 'offer', e.summary);
       if (e.kind === 'assessment' || e.kind === 'interview') {
-        if (job.status !== 'interviewing') setJobStatus(job.id, 'interviewing', e.summary);
         db.prepare('INSERT INTO interviews (job_id, round, scheduled_at) VALUES (?, ?, ?)').run(job.id, e.kind === 'assessment' ? 'oa' : 'interview', e.deadline ?? null);
       }
-      if (e.kind === 'application-received' && ['approved', 'awaiting-approval'].includes(job.status)) setJobStatus(job.id, 'applied', 'confirmation email');
-      applied++;
+      const move = emailMove(job.status, e.kind);
+      if (move.how === 'auto') {
+        setJobStatus(job.id, move.target!, `email: ${e.summary}`);
+        job.status = move.target;
+        applied++;
+      } else if (move.how === 'confirm') {
+        const open = db.prepare(`SELECT 1 FROM queue WHERE kind = 'status-change' AND job_id = ? AND status = 'pending' AND json_extract(body, '$.jobStatus') = ?`).get(job.id, move.target);
+        if (!open) addQueue('status-change', job.id, `${job.title} · ${job.company} → ${move.target}?`,
+          { jobStatus: move.target, from: e.from ?? null, body: `Email (${e.kind}): ${e.summary}\nApprove to move this role from ${job.status} to ${move.target}.` });
+        run.log(`  waits for you: ${job.status} → ${move.target}`);
+      } else if (move.target && move.target !== job.status) run.log(`  ignored: would move ${job.status} back to ${move.target}`);
     }
     if (['assessment', 'interview', 'offer', 'recruiter-reply'].includes(e.kind)) {
       await push(`${e.kind === 'assessment' ? 'Assessment' : e.kind === 'interview' ? 'Interview' : e.kind === 'offer' ? 'Offer' : 'Recruiter reply'} · ${e.company}`,
         `${e.summary}${e.deadline ? `\nWhen: ${e.deadline}` : ''}`, { priority: e.kind === 'offer' || e.kind === 'interview' ? 5 : 4, tags: ['incoming_envelope'] });
     }
   }
-  run.finish(`${r.data?.events?.length ?? 0} hiring emails · ${applied} pipeline updates`);
+  run.finish(`${r.data?.events?.length ?? 0} hiring emails · ${applied} pipeline updates on their own`);
   return { events: r.data?.events?.length ?? 0, applied };
 }

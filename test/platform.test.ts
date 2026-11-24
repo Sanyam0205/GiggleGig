@@ -1,6 +1,6 @@
 // Windows support, exercised on any machine by passing the platform explicitly.
 import { describe, expect, it } from 'vitest';
-import { nodeCheck } from '../os/doctor.ts';
+import { missingBuilds, nodeCheck } from '../os/doctor.ts';
 import { browserCandidates, gitBash, killTreeCommand, launcher, pythonNames, tarBin, urlPath, venvPython, which } from '../os/platform.ts';
 import { backendFor, jobEnv, jobs, plist, taskScript, taskXml } from '../os/schedule.ts';
 
@@ -107,5 +107,16 @@ describe('scheduler', () => {
     expect(script).toContain('set "GIGGLEGIG_SCHEDULED=1"');
     expect(script).toContain('"C:\\node\\node.exe" "C:\\app\\os\\cli.ts" briefing >> "C:\\app\\data\\logs\\os.jobsearch.briefing.log" 2>&1');
     expect(script.split('\r\n').length).toBeGreaterThan(3);
+  });
+});
+
+describe('doctor: Playwright browser builds', () => {
+  const list = { browsers: [{ name: 'chromium', revision: '1248' }, { name: 'chromium-headless-shell', revision: '1248' }, { name: 'firefox', revision: '1500' }] };
+  it('reports the exact builds the engine wants when only a newer build is cached', () => {
+    expect(missingBuilds(list, ['chromium-1255', 'chromium_headless_shell-1255', 'ffmpeg-1013']).map((m) => m.dir))
+      .toEqual(['chromium-1248', 'chromium_headless_shell-1248']);
+  });
+  it('is satisfied by the matching builds and ignores other browsers', () => {
+    expect(missingBuilds(list, ['chromium-1248', 'chromium_headless_shell-1248'])).toEqual([]);
   });
 });

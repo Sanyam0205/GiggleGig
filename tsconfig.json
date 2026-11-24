@@ -1,0 +1,16 @@
+{
+  "//": "Type-check only (npm run check): Node runs os/*.ts directly by stripping types. strict is off for now (G-13).",
+  "compilerOptions": {
+    "noEmit": true,
+    "target": "es2024",
+    "module": "nodenext",
+    "moduleResolution": "nodenext",
+    "allowImportingTsExtensions": true,
+    "erasableSyntaxOnly": true,
+    "resolveJsonModule": true,
+    "types": ["node"],
+    "strict": false,
+    "skipLibCheck": true
+  },
+  "include": ["os/**/*.ts", "test/**/*.ts", "vitest.config.ts"]
+}

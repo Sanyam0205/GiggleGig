@@ -62,7 +62,7 @@ export function addManualJob(url: string, description: string, company = 'Unknow
 }
 
 /** Every kind of slip the desk knows how to show. `cli queue` refuses anything else. */
-export const QUEUE_KINDS = ['application', 'referral', 'connection', 'email', 'followup', 'thank-you', 'hiring-manager'] as const;
+export const QUEUE_KINDS = ['application', 'referral', 'connection', 'email', 'followup', 'thank-you', 'hiring-manager', 'status-change'] as const;
 
 export function addQueue(kind: string, jobId: string | null, title: string, body: object, opts: { dueAt?: string; contactId?: number } = {}) {
   if (!QUEUE_KINDS.includes(kind as any)) throw new Error(`unknown queue kind "${kind}" (one of: ${QUEUE_KINDS.join(', ')})`);
@@ -71,16 +71,27 @@ export function addQueue(kind: string, jobId: string | null, title: string, body
   return Number(lastInsertRowid);
 }
 
-/** After resume-tailor: render the PDF, move the job to awaiting-approval, and queue the application once. */
-export function markTailored(id: string) {
+/** Put a freshly tailored CV on the job's one open application slip, or open one. A replaced CV always goes back to
+ * pending: an approval covers only the CV the user saw (G-37). */
+export function putApplicationSlip(jobId: string, title: string, body: object): { id: number; created: boolean; approvalCleared: boolean } {
+  const open = db.prepare(`SELECT id, body, status FROM queue WHERE kind = 'application' AND job_id = ? AND status IN ('pending','approved')`).get(jobId) as any;
+  if (!open) return { id: addQueue('application', jobId, title, body), created: true, approvalCleared: false };
+  db.prepare(`UPDATE queue SET body = ?, status = 'pending', decided_at = NULL WHERE id = ?`).run(JSON.stringify({ ...JSON.parse(open.body), ...body }), open.id);
+  return { id: open.id, created: false, approvalCleared: open.status === 'approved' };
+}
+
+/** After resume-tailor: render, fact-check, move the job to awaiting-approval, and queue the application once. */
+export async function markTailored(id: string) {
   const job = getJob(id);
   const dir = jobDir(id);
   const json = join(dir, 'resume.json');
   if (!existsSync(json)) throw new Error(`${json} missing — run /resume-tailor ${id} first`);
   const rendered = renderResume(json);
+  // Same hard gate as the engine path: nothing is queued that the fact check has not passed. Imported late: engine/tailor imports this file.
+  const blocked = await (await import('./engine/tailor.ts')).factGate(join(dir, 'resume.md'));
+  if (blocked) throw new Error(blocked);
   const pdf = rendered.pdf;
   const review = existsSync(join(dir, 'review.json')) ? JSON.parse(readFileSync(join(dir, 'review.json'), 'utf8')) : null;
-  const existing = db.prepare(`SELECT id FROM queue WHERE kind = 'application' AND job_id = ? AND status IN ('pending','approved')`).get(id) as any;
   const body = {
     applyUrl: job.apply_url ?? job.url,
     resume: `output/jobs/${id}/resume.md`,
@@ -94,20 +105,15 @@ export function markTailored(id: string) {
     reviews: review?.reviews ?? [],
     ...(existsSync(join(dir, 'application.json')) ? { kit: JSON.parse(readFileSync(join(dir, 'application.json'), 'utf8')) } : {}),
   };
-  if (existing) {
-    // Re-tailoring refreshes the slip in place, keeping any application kit already attached.
-    const old = JSON.parse((db.prepare('SELECT body FROM queue WHERE id = ?').get(existing.id) as any).body);
-    db.prepare('UPDATE queue SET body = ? WHERE id = ?').run(JSON.stringify({ ...old, ...body }), existing.id);
-  } else {
-    const qid = addQueue('application', id, `${job.title} · ${job.company}`, body);
-    void alertSlip(qid, `Resume ready · ${job.company}`, `${job.title}\nCoverage ${review?.coverage ?? '?'} · fit ${job.fit?.score ?? '?'}. Approve to open the apply page.`);
-  }
-  setJobStatus(id, 'awaiting-approval', `coverage ${review?.coverage ?? '?'}`);
+  // Re-tailoring refreshes the slip in place, keeping any application kit already attached.
+  const slip = putApplicationSlip(id, `${job.title} · ${job.company}`, body);
+  if (slip.created) void alertSlip(slip.id, `Resume ready · ${job.company}`, `${job.title}\nCoverage ${review?.coverage ?? '?'} · fit ${job.fit?.score ?? '?'}. Approve to open the apply page.`);
+  setJobStatus(id, 'awaiting-approval', `coverage ${review?.coverage ?? '?'}${slip.approvalCleared ? ' · new CV, approve again' : ''}`);
   return { pdf, pages: rendered.pages, scale: rendered.scale, coverage: review?.coverage ?? null };
 }
 
 export function saveFit(id: string, fit: any) {
-  db.prepare(`UPDATE jobs SET fit_score = ?, fit = ?, updated_at = datetime('now') WHERE id = ?`).run(fit.score, JSON.stringify(fit), id);
+  db.prepare(`UPDATE jobs SET fit_score = COALESCE(ROUND(score5 * 20), ?), fit = ?, updated_at = datetime('now') WHERE id = ?`).run(fit.score, JSON.stringify(fit), id);
 }
 
 export function addContact(company: string, name: string, role?: string, linkedin?: string, email?: string, relationship = 'cold') {

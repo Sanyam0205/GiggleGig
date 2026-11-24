@@ -72,8 +72,14 @@ export async function tailor(ids?: string[], notes?: string) {
       run.log(`${job.company}: tailor failed (${r.error ?? 'no resume.json written'})`);
       return;
     }
-    // The skill normally calls `cli tailored` itself; this is idempotent if it already did.
-    const { pdf, coverage } = markTailored(id);
+    // The skill normally calls `cli tailored` itself; this is idempotent if it already did. It throws when the fact check blocks.
+    let marked: Awaited<ReturnType<typeof markTailored>>;
+    try { marked = await markTailored(id); } catch (e: any) {
+      setJobStatus(id, before === 'tailoring' ? 'shortlisted' : before, `tailor failed: ${e.message}`);
+      run.log(`${job.company}: tailor failed (${e.message})`);
+      return;
+    }
+    const { pdf, coverage } = marked;
     run.log(`${job.company} · ${job.title}: coverage ${coverage ?? '?'}${pdf ? '' : ' (no PDF — no Chromium browser found)'}`);
     done++;
   });

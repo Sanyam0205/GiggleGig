@@ -137,7 +137,7 @@ export async function fillJds(log: (s: string) => void, ids?: string[], limit = 
       setJobStatus(j.id, 'skipped', 'posting closed: the page is gone');
       return;
     }
-    if (found) keep(j, found.text, found.source);
+    if (found && 'text' in found) keep(j, found.text, found.source);
     if ((j.description?.length ?? 0) < FULL_JD) left.push(j);
   });
 

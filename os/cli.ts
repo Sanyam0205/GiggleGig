@@ -252,7 +252,7 @@ const commands: Record<string, { help: string; run: () => unknown | Promise<unkn
     help: 'render <id> — render output/jobs/<id>/resume.json to html/md/pdf and report pages (no queueing)',
     run: async () => (await import('./render.ts')).renderResume(join(jobDir(args[0]), 'resume.json')),
   },
-  tailored: { help: 'tailored <id> — final render, then queue (or refresh) the application slip', run: () => markTailored(args[0]) },
+  tailored: { help: 'tailored <id> — final render, then queue (or refresh) the application slip', run: async () => markTailored(args[0]) },
   pipeline: {
     help: 'pipeline — counts by stage, due items, upcoming interviews',
     run: () => ({

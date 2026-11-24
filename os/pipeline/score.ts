@@ -86,7 +86,8 @@ export async function score(limit?: number) {
   for (let i = 0; i < jobs.length; i += cfg.limits.scoreBatchSize) batches.push(jobs.slice(i, i + cfg.limits.scoreBatchSize));
   run.log(`Scoring ${jobs.length} jobs in ${batches.length} batches`);
 
-  const update = db.prepare(`UPDATE jobs SET fit_score = ?, fit = ?, updated_at = datetime('now') WHERE id = ?`);
+  // Decision 3: fit_score is the one score the desk filters and sorts on; an engine score5 always wins (fit_score = score5 × 20).
+  const update = db.prepare(`UPDATE jobs SET fit_score = COALESCE(ROUND(score5 * 20), ?), fit = ?, updated_at = datetime('now') WHERE id = ?`);
   let scored = 0;
 
   await pool(batches, 2, async (batch) => {

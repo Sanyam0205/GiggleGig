@@ -241,13 +241,31 @@ export function reap() {
   }
 }
 
-export function decide(id: number, action: string, edits?: any) {
+/** Which slip statuses each action may start from (G-38). A repeat or a stale click fails instead of acting twice. */
+const DECIDE_FROM: Record<string, string[]> = { approve: ['pending'], reject: ['pending', 'approved'], done: ['approved'] };
+// Slips the user sends themselves may be marked done without approving first: follow-ups, referral asks, and any email
+// slip (the desk's "I sent it: mark sent" acts on a pending email slip, D10). An application must be approved first.
+const DONE_FROM_PENDING = new Set(['followup', 'referral']);
+const doneFromPending = (item: any) => item.kind !== 'application' && (DONE_FROM_PENDING.has(item.kind) || item.body?.channel === 'email');
+
+/** The desk edits only a slip's message text, and only while the slip is open (G-40). */
+function applyEdits(item: any, edits: unknown) {
+  if (edits === undefined || edits === null) return;
+  const keys = typeof edits === 'object' ? Object.keys(edits) : [];
+  if (!keys.length || keys.some((k) => k !== 'body') || typeof (edits as any).body !== 'string') throw new Error('only the message text (body) can be edited');
+  if (!['pending', 'approved'].includes(item.status)) throw new Error(`slip is already ${item.status}; it can no longer be edited`);
+  item.body = { ...item.body, body: (edits as any).body };
+  db.prepare('UPDATE queue SET body = ? WHERE id = ?').run(JSON.stringify(item.body), item.id);
+}
+
+export function decide(id: number, action: string, edits?: unknown) {
   const item = parseQueue(db.prepare('SELECT * FROM queue WHERE id = ?').get(id));
   if (!item) throw new Error('no such queue item');
-  if (edits) {
-    item.body = { ...item.body, ...edits };
-    db.prepare('UPDATE queue SET body = ? WHERE id = ?').run(JSON.stringify(item.body), id);
-  }
+  const from = DECIDE_FROM[action];
+  if (!from) throw new Error(`unknown action ${action}`);
+  const allowed = action === 'done' && doneFromPending(item) ? [...from, 'pending'] : from;
+  if (!allowed.includes(item.status)) throw new Error(`slip is already ${item.status}; cannot ${action} it`);
+  applyEdits(item, edits);
   const set = (status: string) => db.prepare(`UPDATE queue SET status = ?, decided_at = datetime('now') WHERE id = ?`).run(status, id);
 
   if (action === 'reject') {
@@ -257,6 +275,13 @@ export function decide(id: number, action: string, edits?: any) {
   }
 
   if (action === 'approve') {
+    // A status change read from email applies on approval and is then finished (G-39).
+    if (item.kind === 'status-change') {
+      if (!item.job_id || !['applied', 'interviewing', 'offer', 'rejected'].includes(item.body.jobStatus)) throw new Error('this status change is malformed');
+      setJobStatus(item.job_id, item.body.jobStatus, 'confirmed on desk from email');
+      set('done');
+      return { status: 'done' };
+    }
     set('approved');
     if (item.kind === 'application' && item.job_id) setJobStatus(item.job_id, 'approved');
     return { status: 'approved' };
@@ -543,8 +568,7 @@ const routes: [string, RegExp, Handler][] = [
   ['POST', /^\/api\/queue\/(\d+)\/edit$/, async (req, _r, m) => {
     const item = parseQueue(db.prepare('SELECT * FROM queue WHERE id = ?').get(Number(m[1])));
     if (!item) throw new Error('no such queue item');
-    const body = { ...item.body, ...(await readBody(req)).edits };
-    db.prepare('UPDATE queue SET body = ? WHERE id = ?').run(JSON.stringify(body), item.id);
+    applyEdits(item, (await readBody(req)).edits);
     return { ok: true };
   }],
   // An email slip as the desk shows it for copying into Gmail: text, a compose link, and download links for the files.

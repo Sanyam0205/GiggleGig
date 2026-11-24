@@ -1,10 +1,10 @@
 // `npm run doctor`: is this machine ready to run the app? Platform checks first, then the engine's own doctor.
 // Read-only: it looks for programs and files, never at candidate data.
 import { execFileSync } from 'node:child_process';
-import { existsSync, readdirSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { homedir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { ENGINE_DIR } from './engine/paths.ts';
 import { engineScript } from './engine/run.ts';
 import { DESK_DIR, findClaude, findPython } from './paths.ts';
@@ -22,17 +22,38 @@ export function nodeCheck(version = process.versions.node): Check {
   return { name: 'Node.js', ok, required: true, detail: ok ? version : `${version} is too old: install Node 23.6 or newer` };
 }
 
-/** Playwright comes from the engine's dependencies; its browser lives in Playwright's own cache. */
-function playwrightCheck(plat: Platform): Check {
-  const pkg = attempt(() => createRequire(join(ENGINE_DIR, 'package.json'))('playwright/package.json') as { version: string });
+type BrowserList = { browsers: { name: string; revision: string }[] };
+const BUILD_DIR: Record<string, string> = { chromium: 'chromium', 'chromium-headless-shell': 'chromium_headless_shell' };
+
+/** Which Chromium builds the engine's Playwright wants that its cache lacks. A different build of the same browser does not count. */
+export function missingBuilds(list: BrowserList, cacheEntries: string[]): { name: string; dir: string }[] {
+  return list.browsers.filter((b) => BUILD_DIR[b.name])
+    .map((b) => ({ name: b.name, dir: `${BUILD_DIR[b.name]}-${b.revision}` }))
+    .filter((b) => !cacheEntries.includes(b.dir));
+}
+
+/** Playwright comes from the engine's dependencies; its browsers live in Playwright's own cache, one folder per build. */
+function playwrightChecks(plat: Platform): Check[] {
+  const req = createRequire(join(ENGINE_DIR, 'package.json'));
+  const pkg = attempt(() => req('playwright/package.json') as { version: string });
+  // browsers.json is not in playwright-core's exports map, so read it next to its package.json.
+  const list = attempt(() => JSON.parse(readFileSync(join(dirname(req.resolve('playwright-core/package.json')), 'browsers.json'), 'utf8')) as BrowserList);
   const cache = process.env.PLAYWRIGHT_BROWSERS_PATH
     ?? (plat === 'win32' ? join(process.env.LOCALAPPDATA ?? '', 'ms-playwright') : plat === 'darwin' ? join(homedir(), 'Library/Caches/ms-playwright') : join(homedir(), '.cache/ms-playwright'));
-  const chromium = existsSync(cache) && readdirSync(cache).some((d) => d.startsWith('chromium'));
+  const missing = list ? missingBuilds(list, existsSync(cache) ? readdirSync(cache) : []) : [];
+  const chromium = Boolean(list) && !missing.some((m) => m.name === 'chromium');
+  const shell = missing.find((m) => m.name === 'chromium-headless-shell');
   const chrome = browserCandidates().find((b) => existsSync(b));
-  return {
+  return [{
     name: 'Playwright (from the engine)', ok: Boolean(pkg) && (chromium || Boolean(chrome)), required: false,
-    detail: !pkg ? 'not installed: run npm run setup' : `${pkg.version}; ${chromium ? 'Chromium downloaded' : 'Chromium not downloaded'}; ${chrome ? 'installed browser found' : 'no installed Chrome/Edge found'}`,
-  };
+    detail: !pkg ? 'not installed: run npm run setup'
+      : `${pkg.version}; ${chromium ? 'its Chromium build is downloaded' : `Chromium build ${missing.find((m) => m.name === 'chromium')?.dir ?? '?'} missing`}; ${chrome ? 'installed browser found' : 'no installed Chrome/Edge found'}`,
+  }, {
+    // Assisted fill can use installed Chrome, but the test suite launches Playwright's own headless build.
+    name: 'Playwright test browser', ok: Boolean(pkg) && Boolean(list) && !shell, required: false,
+    detail: !pkg || !list ? 'engine Playwright not installed: run npm run setup'
+      : shell ? `${shell.dir} missing (test/fill.test.ts cannot run): cd ${ENGINE_DIR} && npx playwright install chromium-headless-shell` : `${pkg.version} headless build present`,
+  }];
 }
 
 function longPathsCheck(): Check {
@@ -52,7 +73,7 @@ export async function platformChecks(plat: Platform = PLATFORM): Promise<Check[]
     { name: 'Python 3.10+', ok: Boolean(python), required: false, detail: python ?? 'not found: JobSpy sources and PDF/DOCX resume uploads are skipped' },
     { name: 'Desk built', ok: existsSync(join(DESK_DIR, 'dist', 'index.html')), required: true, detail: existsSync(join(DESK_DIR, 'dist', 'index.html')) ? 'desk/dist' : 'run npm run desk:build' },
     { name: 'Engine', ok: existsSync(join(ENGINE_DIR, 'package.json')), required: true, detail: existsSync(join(ENGINE_DIR, 'package.json')) ? 'present' : 'missing: run npm run setup' },
-    playwrightCheck(plat),
+    ...playwrightChecks(plat),
     { name: 'Scheduler', ok: true, required: false, detail: backendFor(plat).name === 'none' ? 'none on this system (run the desk and briefing yourself)' : backendFor(plat).name },
   ];
   if (plat === 'win32') {

@@ -20,9 +20,11 @@
     "os": "node os/cli.ts",
     "doctor": "node os/cli.ts doctor",
     "secret-scan": "node scripts/secret-scan.mjs --staged",
-    "test": "vitest run"
+    "test": "vitest run",
+    "check": "node desk/node_modules/typescript/bin/tsc -p ."
   },
   "devDependencies": {
+    "@types/node": "^26.6.6",
     "vitest": "^5.1.0"
   }
 }

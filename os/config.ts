@@ -17,7 +17,7 @@ export interface TargetCompany {
   notes?: string;
 }
 
-/** Which Claude model runs an agent role. Claude Code is the only agent CLI; a `provider` key in older settings files is ignored. */
+/** Which Claude model runs an agent role. Claude Code is the only agent CLI (older provider/effort/fallback keys are removed by migrateCodexEra in db.ts). */
 export interface AgentRoute {
   model: string;
 }
@@ -84,7 +84,7 @@ export interface SearchConfig {
     startups: { enabled: boolean; boards: string[]; remoteCountry: string; wellfoundLocation: string; wellfoundRoles: string[]; rocketshipRoles: string[]; skills: string[] };
     apis: { jsearch: boolean; adzuna: boolean; jooble: boolean; places: string[]; jsearchPerRun: number; adzunaPerRun: number; jooblePerRun: number };
   };
-  /** Which provider and model runs each agent role; `default` covers any role not named. */
+  /** Which model runs each agent role; `default` covers any role not named. */
   agents: { routes: Record<string, AgentRoute> & { default: AgentRoute } };
   limits: { scoreBatchSize: number; maxScoredPerRun: number; maxTailoredPerRun: number; jsearchMonthly?: number };
 }
