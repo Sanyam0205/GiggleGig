@@ -40,3 +40,6 @@ CLAUDE.md
 docs/
 .claude/settings.json
 .claude/hooks/
+
+# Spreadsheets exported from the job list: the owner's data, never commit them.
+*.xlsx
