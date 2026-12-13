@@ -287,7 +287,7 @@ The alert's Approve and Tailor buttons work while your phone is on the same Wi-F
 - **No logins.** The desk trusts anything on `localhost`, and anyone on your Wi-Fi who has the LAN token. Never port-forward it or put it on a public server.
 - **Prompt injection.** Job posts, web pages, emails and resumes are untrusted text. Agents are told to treat them as data and run with a narrow tool allowlist, but review every draft before approving it.
 - **Phone alerts go through the public ntfy.sh server**, protected only by a random topic name. Alerts contain job titles and companies. Leave them off if that bothers you.
-- **Secrets.** `.env` is ignored, and a pre-commit hook (`scripts/secret-scan.mjs`) blocks commits that contain API keys. Run `npm run secret-scan` to check what is staged.
+- **Secrets.** `.env` is ignored, and a pre-commit hook (`scripts/secret-scan.mjs`) blocks commits that contain API keys. Run `npm run secret-scan` to check what is staged, or `npm run secret-scan -- --history` to check every file version in every commit.
 
 ---
 

@@ -2,6 +2,7 @@
 // Blocks secrets from being committed. Never prints the matched text, only file:line and the rule.
 //   node scripts/secret-scan.mjs --staged      scan what is staged (used by the pre-commit hook)
 //   node scripts/secret-scan.mjs --tree        scan every tracked-or-untracked, non-ignored file under the repo
+//   node scripts/secret-scan.mjs --history     scan every file version in every commit on every ref
 //   node scripts/secret-scan.mjs <file> …      scan the named files
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync, statSync } from 'node:fs';
@@ -30,8 +31,21 @@ const git = (...a) => execFileSync('git', a, { encoding: 'utf8', maxBuffer: 256 
 const arg = process.argv.slice(2);
 let files = [];
 let read = (f) => readFileSync(f, 'utf8');
+// `npm run secret-scan -- --history` arrives as `--staged --history`, so this is checked first.
+const history = arg.includes('--history');
+const findings = [];
 
-if (arg[0] === '--staged') {
+if (history) {
+  // One "<sha> <path>" entry per blob reachable from any ref.
+  const objects = execFileSync('git', ['cat-file', '--batch-check=%(objecttype) %(objectsize) %(objectname) %(rest)'],
+    { encoding: 'utf8', maxBuffer: 256 * 1024 * 1024, input: git('rev-list', '--objects', '--all') });
+  files = objects.split('\n').map((l) => /^blob (\d+) (\S+) (.+)$/.exec(l)).filter((m) => m && Number(m[1]) <= 2_000_000).map((m) => `${m[2]} ${m[3]}`);
+  read = (f) => git('cat-file', 'blob', f.slice(0, f.indexOf(' ')));
+  // Paths come from the log: rev-list names each blob once, so a copy at a forbidden path would be missed.
+  for (const p of new Set(git('log', '--all', '-m', '--name-only', '--format=').split('\n'))) {
+    if (FORBIDDEN_PATH.some((re) => re.test(p))) findings.push(`${p}: path must never be committed (in history)`);
+  }
+} else if (arg[0] === '--staged') {
   files = git('diff', '--cached', '--name-only', '--diff-filter=ACM').split('\n').filter(Boolean);
   read = (f) => git('show', `:${f}`);
 } else if (arg[0] === '--tree') {
@@ -40,16 +54,20 @@ if (arg[0] === '--staged') {
   files = arg;
 }
 
-const findings = [];
+const onDisk = !history && arg[0] !== '--staged';
 for (const f of files) {
-  if (FORBIDDEN_PATH.some((re) => re.test(f))) findings.push(`${f}: path must never be committed`);
-  if (SKIP_CONTENT.test(f) || BINARY.test(f) || !existsSync(f) && arg[0] !== '--staged') continue;
+  const path = history ? f.slice(f.indexOf(' ') + 1) : f;
+  const label = history ? `${path} (blob ${f.slice(0, 8)})` : path;
+  if (!history && FORBIDDEN_PATH.some((re) => re.test(path))) findings.push(`${path}: path must never be committed`);
+  if (SKIP_CONTENT.test(path) || BINARY.test(path) || onDisk && !existsSync(f)) continue;
   // The vendored engine is third-party code with example keys in docs; our own secrets never live there.
-  if (f.startsWith('engine/') && arg[0] !== '--staged') continue;
+  if (path.startsWith('engine/') && arg[0] !== '--staged') continue;
   let text;
-  try { if (arg[0] !== '--staged' && statSync(f).size > 2_000_000) continue; text = read(f); } catch { continue; }
+  // A blob that cannot be read in history mode must fail the run, not pass as clean.
+  if (history) text = read(f);
+  else try { if (onDisk && statSync(f).size > 2_000_000) continue; text = read(f); } catch { continue; }
   text.split('\n').forEach((line, i) => {
-    for (const [name, re] of RULES) if (re.test(line)) findings.push(`${f}:${i + 1}: ${name}`);
+    for (const [name, re] of RULES) if (re.test(line)) findings.push(`${label}:${i + 1}: ${name}`);
   });
 }
 
@@ -59,4 +77,4 @@ if (findings.length) {
   console.error('\nValues are never printed. Put real keys in .env (gitignored) and reference them from code.\n');
   process.exit(1);
 }
-console.log(`Secret scan clean (${files.length} files).`);
+console.log(`Secret scan clean (${files.length} ${history ? 'file versions in history' : 'files'}).`);
