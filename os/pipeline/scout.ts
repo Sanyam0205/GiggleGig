@@ -15,7 +15,7 @@ import { fetchFirecrawlApi } from '../sources/firecrawl-api.ts';
 import { fetchRendered } from '../sources/rendered.ts';
 import { fetchAdzuna, fetchJooble, fetchJSearch } from '../sources/apis.ts';
 import type { RawJob } from '../sources/types.ts';
-import { db } from '../db.ts';
+import { db, kvSet } from '../db.ts';
 import { ingest, normCompany, retireStale, type IngestStats } from './ingest.ts';
 
 const ATS: Ats[] = ['greenhouse', 'lever', 'ashby', 'workable', 'smartrecruiters'];
@@ -52,17 +52,23 @@ export async function scout(only?: string[], o: ScoutOverrides = {}) {
 
   // Saved as each source finishes, so a slow or hung source never holds back the others, and stopping a scout keeps what it found.
   const stats: IngestStats = { seen: 0, inserted: 0, merged: 0, filtered: 0 };
-  const keep = (jobs: RawJob[]) => {
+  // What each source returned this run, for Profile → Sources. A source with no key or a rate limit shows 0; its log line says why.
+  const health: Record<string, { found: number; error?: string }> = {};
+  const keep = (name: string, jobs: RawJob[]) => {
+    (health[name] ??= { found: 0 }).found += jobs.length;
     const s = ingest(jobs, cfg);
     for (const k of Object.keys(stats) as (keyof IngestStats)[]) stats[k] += s[k];
   };
   const tasks: Promise<void>[] = [];
   const guard = (name: string, p: Promise<RawJob[]>) =>
-    tasks.push(p.then(keep).catch((e) => { run.log(`${name} failed: ${e.message ?? e}`); }));
+    tasks.push(p.then((jobs) => keep(name, jobs)).catch((e) => {
+      (health[name] ??= { found: 0 }).error = String(e.message ?? e);
+      run.log(`${name} failed: ${e.message ?? e}`);
+    }));
 
   // career-ops scan.mjs (55+ providers, liveness, dedupe) owns company boards; our own poller is the fallback.
   if (src.ats && on('ats')) guard('ats', cfg.engine?.enabled ? engineScan(run.log) : fetchAts(targets, run.log));
-  if (src.jobspy.enabled && on('jobspy')) guard('jobspy', fetchJobSpy(cfg, run.log, keep));
+  if (src.jobspy.enabled && on('jobspy')) guard('jobspy', fetchJobSpy(cfg, run.log, (jobs) => keep('jobspy', jobs)));
   if (src.apis.jsearch && on('jsearch')) guard('jsearch', fetchJSearch(cfg, run.log));
   if (src.apis.adzuna && on('adzuna')) guard('adzuna', fetchAdzuna(cfg, run.log));
   if (src.apis.jooble && on('jooble')) guard('jooble', fetchJooble(cfg, run.log));
@@ -86,6 +92,7 @@ export async function scout(only?: string[], o: ScoutOverrides = {}) {
   }
 
   await Promise.all(tasks);
+  if (!o.label) kvSet('scout_health', JSON.stringify({ runId: run.runId, sources: health }));
   // Only a full scout may call a role "no longer listed": the fast lane or a one-source run sees too little.
   const full = !only?.length && !o.cfg && !o.targets;
   const r = retireStale(cfg, full ? start : undefined);

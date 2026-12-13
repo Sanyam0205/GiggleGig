@@ -47,7 +47,8 @@ export interface Platform {
 export interface SourcesReport {
   platforms: Platform[];
   groups: Record<string, any>;
-  lastScout: { id: number; started_at: string; ended_at: string | null; status: string; log: string[] } | null;
+  lastScout: { id: number; started_at: string; ended_at: string | null; status: string; log: string[];
+    health: Record<string, { found: number; error?: string }> | null; filtered: { reason: string; n: number }[] } | null;
   agentRuns: { agent: string; status: string; started_at: string; error: string | null }[];
   automation: { tailor: 'auto' | 'manual'; autoTailorMin: number };
   thresholds: { skip: number; apply: number };

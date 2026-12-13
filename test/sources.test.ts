@@ -12,9 +12,11 @@ vi.mock('../os/sources/feeds.ts', () => ({
   fetchHackerNews: vi.fn(async () => []),
 }));
 
-import { defaultSearch, saveSearch, type SearchConfig } from '../os/config.ts';
+import { defaultSearch, loadSearch, saveSearch, type SearchConfig } from '../os/config.ts';
+import { ingest } from '../os/pipeline/ingest.ts';
 import { db } from '../os/db.ts';
 import { scout } from '../os/pipeline/scout.ts';
+import { sourcesReport } from '../os/server.ts';
 import { fetchFirecrawlApi, firecrawlQueries, parseResult } from '../os/sources/firecrawl-api.ts';
 import { allowedByRobots, HostPacer, isPublicUrl, parseRobots, robotsAllows } from '../os/sources/polite.ts';
 import { extractJobs, fetchRendered } from '../os/sources/rendered.ts';
@@ -154,6 +156,12 @@ describe('a scan survives failing sources', () => {
     const log = (db.prepare(`SELECT text FROM events ORDER BY id`).all() as any[]).map((e) => e.text).join('\n');
     expect(log).toMatch(/ats failed: board scan exploded/);
     expect(log).toMatch(/remotive failed: feed is down/);
+    const last = sourcesReport().lastScout!;
+    expect(last.health).toMatchObject({ ats: { found: 0, error: 'board scan exploded' }, remotive: { error: 'feed is down' } });
+    expect(Object.values(last.health as Record<string, { found: number }>).reduce((n, h) => n + h.found, 0)).toBe(1);
+    expect(last.filtered).toEqual([]);
+    ingest([{ source: 'remoteok', company: 'Other Co', title: 'Chef', url: 'https://example.test/jobs/chef', remote: true }], loadSearch());
+    expect(sourcesReport().lastScout!.filtered).toEqual([{ reason: 'title: no target keyword', n: 1 }]);
     // Run again: the same posting is recognised, not stored twice.
     expect(await scout()).toMatchObject({ inserted: 0, merged: 1 });
   });

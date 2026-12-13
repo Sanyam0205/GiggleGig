@@ -122,6 +122,34 @@ export function Sources({ embedded = false }: { embedded?: boolean }) {
       })}
 
 
+      {data.lastScout?.health && (
+        <section className="source">
+          <h3>Last scout, by source</h3>
+          <p className="muted">{data.groups.ats.boards} company boards configured. A source at 0 was skipped, rate limited or had nothing: the log below says which.</p>
+          <table className="ledger compact">
+            <thead><tr><th>Source</th><th className="r">Returned</th><th>Problem</th></tr></thead>
+            <tbody>
+              {Object.entries(data.lastScout.health).map(([name, h]) => (
+                <tr key={name} className={h.found ? '' : 'quiet'}>
+                  <td>{name}</td><td className="r num">{h.found.toLocaleString()}</td><td className="err">{h.error ?? ''}</td></tr>
+              ))}
+            </tbody>
+          </table>
+        </section>
+      )}
+
+      {data.lastScout && data.lastScout.filtered.length > 0 && (
+        <section className="source">
+          <h3>Why new roles were filtered out</h3>
+          <table className="ledger compact">
+            <thead><tr><th>Rule</th><th className="r">Roles</th></tr></thead>
+            <tbody>
+              {data.lastScout.filtered.map((f) => <tr key={f.reason}><td>{f.reason}</td><td className="r num">{f.n.toLocaleString()}</td></tr>)}
+            </tbody>
+          </table>
+        </section>
+      )}
+
       {data.lastScout && (
         <section className="source">
           <h3>Last scout log</h3>

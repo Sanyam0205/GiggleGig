@@ -140,7 +140,7 @@ const GROUP_ENABLED = (cfg: ReturnType<typeof loadSearch>, group: string) => ({
   apis: cfg.sources.apis.jsearch || cfg.sources.apis.adzuna || cfg.sources.apis.jooble,
 } as Record<string, boolean>)[group];
 
-function sourcesReport() {
+export function sourcesReport() {
   const cfg = loadSearch();
   const rows = db.prepare('SELECT sources, status, fit_score, last_seen, COALESCE(posted_at, first_seen) AS born FROM jobs').all() as any[];
   const stats = new Map<string, { found: number; passed: number; scored: number; matched: number; lastSeen: string | null; newest: string | null; fresh7: number }>();
@@ -167,6 +167,14 @@ function sourcesReport() {
   }
   const lastScout = db.prepare(`SELECT id, started_at, ended_at, status FROM runs WHERE agent = 'scout' ORDER BY id DESC LIMIT 1`).get() as any;
   const lines = lastScout ? (db.prepare('SELECT text FROM events WHERE run_id = ? ORDER BY id').all(lastScout.id) as any[]).map((e) => e.text) : [];
+  const health = JSON.parse(kvGet('scout_health') ?? 'null');
+  // Why roles first seen in that scout were dropped. Title rules are kept apart; the rest group by rule name.
+  const filtered = new Map<string, number>();
+  for (const r of lastScout ? db.prepare(`SELECT filter_reason reason FROM jobs WHERE status = 'filtered' AND first_seen >= ?`).all(lastScout.started_at) as any[] : []) {
+    const reason = String(r.reason ?? 'no reason recorded');
+    const key = reason.startsWith('title:') ? reason : reason.split(':')[0];
+    filtered.set(key, (filtered.get(key) ?? 0) + 1);
+  }
   const agentRuns = db.prepare(`SELECT agent, status, started_at, error FROM runs WHERE id IN
     (SELECT MAX(id) FROM runs WHERE agent IN ('scout:gmail', 'scout:web', 'scout:firecrawl') GROUP BY agent)`).all() as any[];
   return {
@@ -190,7 +198,11 @@ function sourcesReport() {
       },
       remoteok: { enabled: cfg.sources.remoteok }, remotive: { enabled: cfg.sources.remotive }, hackernews: { enabled: cfg.sources.hackernews },
     },
-    lastScout: lastScout ? { ...lastScout, log: lines } : null,
+    lastScout: lastScout ? {
+      ...lastScout, log: lines,
+      health: health?.runId === lastScout.id ? health.sources as Record<string, { found: number; error?: string }> : null,
+      filtered: [...filtered].map(([reason, n]) => ({ reason, n })).sort((a, b) => b.n - a.n).slice(0, 12),
+    } : null,
     agentRuns,
     automation: cfg.automation,
     thresholds: cfg.thresholds,
