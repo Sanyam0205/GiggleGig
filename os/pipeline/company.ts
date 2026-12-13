@@ -58,7 +58,7 @@ export async function searchCompany(name: string) {
   // 2. Google for Jobs (LinkedIn, Naukri, Wellfound, company site…) — two calls.
   for (const q of [`${name} software engineer ${place}`.trim(), `${name} developer ${place}`.trim()]) {
     try {
-      const rows = (await jsearchQuery(q, run.log)).filter((j) => normCompany(j.company).includes(normCompany(name)) || normCompany(name).includes(normCompany(j.company)));
+      const rows = (await jsearchQuery(q, run.log, cfg)).filter((j) => normCompany(j.company).includes(normCompany(name)) || normCompany(name).includes(normCompany(j.company)));
       run.log(`JSearch "${q}" → ${rows.length} postings at ${name}`);
       found.push(...rows);
     } catch (e: any) { run.log(`JSearch "${q}" failed: ${e.message}`); }

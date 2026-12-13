@@ -18,6 +18,8 @@ import { scout } from '../os/pipeline/scout.ts';
 import { fetchFirecrawlApi, firecrawlQueries, parseResult } from '../os/sources/firecrawl-api.ts';
 import { allowedByRobots, HostPacer, isPublicUrl, parseRobots, robotsAllows } from '../os/sources/polite.ts';
 import { extractJobs, fetchRendered } from '../os/sources/rendered.ts';
+import { fetchJSearch } from '../os/sources/apis.ts';
+import { fetchInstahyre, fetchRemoteRocketship } from '../os/sources/startups.ts';
 
 const cfg = (patch: Partial<SearchConfig> = {}): SearchConfig => ({ ...defaultSearch(), queries: ['staff nurse', 'icu nurse'], titleInclude: ['nurse'], locations: ['Toronto', 'Canada'], ...patch });
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
@@ -155,4 +157,43 @@ describe('a scan survives failing sources', () => {
     // Run again: the same posting is recognised, not stored twice.
     expect(await scout()).toMatchObject({ inserted: 0, merged: 1 });
   });
+});
+
+describe('broken sources (sourcing plan step 6)', () => {
+  const startups = (patch: Partial<SearchConfig['sources']['startups']>) => cfg({ sources: { ...defaultSearch().sources, startups: { ...defaultSearch().sources.startups, ...patch } } });
+
+  it('JSearch asks for the profile\'s country, and for none when the profile names none', async () => {
+    const urls: string[] = [];
+    vi.stubGlobal('fetch', async (u: any) => (urls.push(String(u)), json({ data: { jobs: [] } })));
+    process.env.JSEARCH_API_KEY = 'test-key';
+    try {
+      const c = cfg({ sources: { ...defaultSearch().sources, apis: { ...defaultSearch().sources.apis, jsearchPerRun: 1, places: ['Toronto'] } } });
+      await fetchJSearch({ ...c, preferences: { country: 'Canada' } }, () => {});
+      await fetchJSearch({ ...c, preferences: {} }, () => {});
+    } finally { delete process.env.JSEARCH_API_KEY; vi.unstubAllGlobals(); }
+    expect(urls[0]).toMatch(/&country=ca&/);
+    expect(urls[1]).not.toMatch(/country=/);
+  });
+
+  it('stops a board at its first 429, after every skill\'s first page', async () => {
+    const urls: string[] = [];
+    vi.stubGlobal('fetch', async (u: any) => (urls.push(String(u)), urls.length < 3 ? json({ objects: [] }) : new Response('', { status: 429 })));
+    const log: string[] = [];
+    try { await fetchInstahyre(startups({ skills: ['python', 'react'] }), (l) => log.push(l)); } finally { vi.unstubAllGlobals(); }
+    expect(urls.map((u) => new URL(u).searchParams.get('skills') + '|' + new URL(u).searchParams.get('offset'))).toEqual(['python|0', 'react|0', 'python|20']);
+    expect(log.join('\n')).toMatch(/rate-limited \(429\), 7 pages left/);
+  }, 15_000);
+
+  it('RemoteRocketship names a role slug the site does not know, once', async () => {
+    const page = `<script id="__NEXT_DATA__" type="application/json">${JSON.stringify({ props: { pageProps: { initialJobOpenings: [
+      { roleTitle: 'Nurse', company: { name: 'Acme' }, locationType: 'remote', url: 'https://example.test/j/1', created_at: '2026-12-01' }] } } })}</script>`;
+    const urls: string[] = [];
+    vi.stubGlobal('fetch', async (u: any) => (urls.push(String(u)), /dead-role|page=2/.test(String(u)) ? new Response('', { status: 404 }) : new Response(page)));
+    const log: string[] = [];
+    let jobs: any[] = [];
+    try { jobs = await fetchRemoteRocketship(startups({ remoteCountry: 'Canada', rocketshipRoles: ['dead-role', 'nurse'] }), (l) => log.push(l)); } finally { vi.unstubAllGlobals(); }
+    expect(urls.filter((u) => u.includes('dead-role'))).toHaveLength(1); // no page 2 or 3 for a dead slug
+    expect(jobs).toHaveLength(1); // the live role keeps page 1 when page 2 fails
+    expect(log.join('\n')).toMatch(/1 of 2 pages failed: dead-role: 404/);
+  }, 15_000);
 });

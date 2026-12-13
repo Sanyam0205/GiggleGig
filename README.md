@@ -23,8 +23,10 @@ Nothing runs on its own: every search, evaluation and CV starts from a button (o
 
 | | |
 |---|---|
-| **Finds roles everywhere** | LinkedIn, Naukri, Indeed, Google Jobs, Wellfound, Y Combinator, Cutshort, Instahyre, remote boards, Hacker News "Who is hiring", company career pages (Greenhouse, Lever, Ashby, Workday and more), Firecrawl crawls and job-alert emails. Any company's career site can be searched by name. |
+| **Finds roles everywhere** | LinkedIn, Naukri, Indeed, Google Jobs, Wellfound, Y Combinator, Cutshort, Instahyre, remote boards, Hacker News "Who is hiring", the engine's board feeds you pick (Jobicy, Startup Jobs, Tech in Asia and more, `sources.engineBoards`), company career pages (Greenhouse, Lever, Ashby, Workday and more), Firecrawl crawls and job-alert emails. Any company's career site can be searched by name. |
 | **Screens properly** | Duplicates merged by link, non-job links dropped, the full job description fetched first, pay floor / experience / remote-or-India rules applied. A role without a readable full description cannot pass the quick review. |
+| **Grows its company list** | Every morning it looks up the job boards of companies whose roles passed review and polls them from then on, and sweeps public Greenhouse, Lever, Ashby and Workday boards for fresh matching roles (up to 90 minutes, resumed the next day). |
+| **Drops closed postings** | Each role's posting is checked before review, every morning, and again when you press Evaluate, Tailor or Approve; closed ones are skipped with the reason. Roles no source lists any more for a week, or older than your age limit, are retired too. |
 | **Remote and India** | Remote roles open to India, plus office or hybrid roles in Indian cities. Remote scores higher; region-locked remote and offices abroad are dropped. |
 | **Tailors truthfully** | A one-page, ATS-friendly CV (PDF and Word) built only from facts in your resume, fact-checked, then read by three reviewer agents (ATS parser, recruiter, hiring manager). |
 | **Drafts, never sends** | Application answers, cover letters, referral asks and outreach are drafts you approve. It stops before Submit. |

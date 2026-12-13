@@ -1,6 +1,7 @@
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { db, setJobStatus } from '../db.ts';
+import { stillOpen } from './jd.ts';
 import { CALENDAR_READ, GMAIL_READ, pool, runAgent, startRun } from '../agent.ts';
 import { loadSearch } from '../config.ts';
 import { getJob, jobDir, markTailored, writeJd } from '../store.ts';
@@ -40,11 +41,11 @@ export async function tailor(ids?: string[], notes?: string) {
     return { tailored: 0 };
   }
   const targets = ids?.length
-    ? ids
+    ? await stillOpen(ids, run.log) // a role the user picked is checked first: no CV for a closed posting
     : (db.prepare(`SELECT id FROM jobs WHERE status = 'shortlisted' AND fit_score >= ? ORDER BY fit_score DESC LIMIT ?`)
         .all(cfg.automation.autoTailorMin, cfg.limits.maxTailoredPerRun) as any[]).map((r) => r.id);
   if (!targets.length) {
-    run.finish('no shortlisted jobs to tailor');
+    run.finish(ids?.length ? 'the posting has closed; nothing to tailor' : 'no shortlisted jobs to tailor');
     return { tailored: 0 };
   }
   run.log(`Tailoring ${targets.length}: ${targets.join(', ')}`);

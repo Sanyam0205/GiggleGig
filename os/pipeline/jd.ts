@@ -1,6 +1,9 @@
 // Every role is reviewed on its full job description, never on a search snippet. Free routes first:
 // the company's ATS API, then the posting page itself (schema.org JobPosting data, LinkedIn's public posting
 // endpoint, Wellfound's listing data). Firecrawl renders whatever is left, within its call budget.
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { db, setJobStatus } from '../db.ts';
 import { pool, runAgent } from '../agent.ts';
 import { loadSearch } from '../config.ts';
@@ -42,35 +45,74 @@ function wellfoundJd(html: string, id: string): string | null {
 /** LinkedIn leaves a closed posting up and says so on the page. UNVERIFIED: matched on that wording, not on a live closed page. */
 export const isLinkedInClosed = (html: string) => /no longer accepting applications/i.test(html);
 
-const linkedinId = (j: { url?: string | null; apply_url?: string | null }) =>
-  [j.apply_url, j.url].map((u) => urlKey(u) ?? '').find((k) => k.startsWith('linkedin:'))?.slice(9);
+type Row = { id: string; url?: string | null; apply_url?: string | null };
+export type Liveness = { url: string; result: 'active' | 'expired' | 'uncertain'; reason: string };
 
-/** Marks open LinkedIn roles whose page is gone or closed as skipped. A role can close days after it was found. Returns their ids. */
-export async function dropClosedLinkedIn(rows: { id: string; url?: string | null; apply_url?: string | null }[], log: (s: string) => void) {
-  const shut = new Set<string>();
-  let stopped = false;
-  await pool(rows, 4, async (j) => {
-    const id = linkedinId(j);
-    if (!id || stopped) return;
-    try {
-      const r = await get(`https://www.linkedin.com/jobs-guest/jobs/api/jobPosting/${id}`);
-      if (r.status === 429) { stopped = true; return; }   // rate limited: stop asking, leave the rest open
-      if (r.status === 404 || r.status === 410 || isLinkedInClosed(r.text)) {
-        shut.add(j.id);
-        setJobStatus(j.id, 'skipped', 'posting closed: LinkedIn is no longer accepting applications');
-      }
-    } catch { /* unreachable: leave it open */ }
+/** Reads check-liveness.mjs output: `<icon> <result> [(api)] <url>`, then an indented reason line when not active. */
+export function parseLiveness(stdout: string): Liveness[] {
+  const lines = stdout.split('\n');
+  return lines.flatMap((line, i) => {
+    const m = /^\S+\s+(active|expired|uncertain)\s+(?:\(api\)\s+)?(\S+)\s*$/.exec(line);
+    if (!m) return [];
+    const next = lines[i + 1] ?? '';
+    return [{ url: m[2], result: m[1] as Liveness['result'], reason: m[1] !== 'active' && /^\s{4,}\S/.test(next) ? next.trim() : '' }];
   });
-  if (stopped) log('LinkedIn is rate limiting: closed-role check stopped early');
-  if (shut.size) log(`${shut.size} LinkedIn role(s) no longer accepting applications, skipped`);
+}
+
+/** Statuses whose posting is re-checked: open, and not yet applied. Roles mid-evaluation or mid-tailoring are left alone. */
+const LIVE_CHECKED = ['sourced', 'shortlisted', 'needs-referral', 'awaiting-approval', 'approved'];
+
+/**
+ * Asks the engine whether each role's posting is still open: its free ATS/LinkedIn API check first, then a headless browser
+ * (`--no-fallback`: never a visible window). Expired → `skipped` with the engine's reason, and the role's open application
+ * slip is withdrawn; uncertain (bot wall, unreadable page) and active → left as they are. Returns the ids closed.
+ */
+export async function closeExpired(rows: Row[], log: (s: string) => void): Promise<Set<string>> {
+  const shut = new Set<string>();
+  const byUrl = new Map<string, string[]>();
+  // The apply link is usually the employer's own ATS posting, which the engine can check by API.
+  for (const r of rows) { const u = [r.apply_url, r.url].find((x) => x && /^https?:\/\//.test(x)); if (u) byUrl.set(u, [...(byUrl.get(u) ?? []), r.id]); }
+  const urls = [...byUrl.keys()];
+  if (!urls.length) return shut;
+  const n = { active: 0, expired: 0, uncertain: 0 };
+  const dropSlip = db.prepare(`UPDATE queue SET status = 'rejected', decided_at = datetime('now') WHERE kind = 'application' AND job_id = ? AND status IN ('pending','approved')`);
+  const dir = mkdtempSync(join(tmpdir(), 'gigglegig-live-'));
+  try {
+    for (let i = 0; i < urls.length; i += 50) {
+      const batch = urls.slice(i, i + 50);
+      const file = join(dir, 'urls.txt');
+      writeFileSync(file, batch.join('\n'));
+      // --throttle spaces repeat browser visits to one host (Indeed, Naukri) so a sweep is not read as a bot.
+      const r = await engineScript('check-liveness.mjs', ['--no-fallback', ...(urls.length > 1 ? ['--throttle'] : []), '--file', file], { timeoutMs: batch.length * 60_000 });
+      const verdicts = parseLiveness(r.stdout);
+      if (!verdicts.length && r.code) log(`Liveness check failed: ${(r.stderr || r.stdout).trim().split('\n').pop()}`);
+      for (const v of verdicts) {
+        n[v.result]++;
+        if (v.result !== 'expired') continue;
+        for (const id of byUrl.get(v.url) ?? []) {
+          if (shut.has(id)) continue;
+          shut.add(id);
+          setJobStatus(id, 'skipped', `posting closed: ${v.reason || 'the engine found it expired'}`);
+          dropSlip.run(id);
+        }
+      }
+    }
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+  log(`Liveness: ${urls.length} posting(s) checked · ${n.expired} closed and skipped · ${n.uncertain} unconfirmed (left open) · ${n.active} open`);
   return shut;
 }
 
-/** Check every open, never-evaluated LinkedIn role. Run by the briefing and by `node os/cli.ts closed`. */
+/** The ids still open after a check: run before work the user asked for (Evaluate, Tailor, Approve) on named roles. */
+export async function stillOpen(ids: string[], log: (s: string) => void): Promise<string[]> {
+  const rows = ids.length ? db.prepare(`SELECT id, url, apply_url FROM jobs WHERE id IN (${ids.map(() => '?').join(',')}) AND status IN (${LIVE_CHECKED.map(() => '?').join(',')})`).all(...ids, ...LIVE_CHECKED) as Row[] : [];
+  const shut = await closeExpired(rows, log);
+  return ids.filter((id) => !shut.has(id));
+}
+
+/** Re-check every open, not-yet-applied role. Run by the briefing and by `node os/cli.ts closed`. */
 export async function sweepClosed(log: (s: string) => void = console.log) {
-  const rows = db.prepare(`SELECT id, url, apply_url FROM jobs WHERE status = 'sourced' AND report_num IS NULL
-    AND (url LIKE '%linkedin.com%' OR apply_url LIKE '%linkedin.com%')`).all() as any[];
-  const shut = await dropClosedLinkedIn(rows, log);
+  const rows = db.prepare(`SELECT id, url, apply_url FROM jobs WHERE status IN (${LIVE_CHECKED.map(() => '?').join(',')})`).all(...LIVE_CHECKED) as Row[];
+  const shut = await closeExpired(rows, log);
   return { checked: rows.length, closed: shut.size };
 }
 
@@ -115,8 +157,8 @@ export async function fillJds(log: (s: string) => void, ids?: string[], limit = 
   const keep = (j: any, text: string, source: string) => {
     if (text.length > (j.description?.length ?? 0)) { j.description = text; save.run(text, text.length >= FULL_JD ? 'full' : 'partial', source, j.id); }
   };
-  // A listing's own description can be full while the role has closed, so ask LinkedIn before spending a review on it.
-  const shut = await dropClosedLinkedIn(rows.filter((j) => j.status === 'sourced'), log);
+  // A listing's own description can be full while the role has closed, so check before spending a review on it.
+  const shut = await closeExpired(rows.filter((j) => j.status === 'sourced'), log);
   const need = rows.filter((j) => {
     if (shut.has(j.id)) return false;
     if ((j.description?.length ?? 0) >= FULL_JD) { mark.run('full', 'listing', j.id); return false; }

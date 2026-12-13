@@ -68,6 +68,8 @@ export interface SearchConfig {
   sources: {
     ats: boolean;
     jobspy: { enabled: boolean; sites: string[]; locations: string[]; country: string; resultsPerQuery: number; hoursOld: number };
+    /** Engine board-wide feeds to scan: a provider id (`jobicy`), or `startup-jobs:<role-slug>` for one Startup Jobs role (remote). */
+    engineBoards?: string[];
     remoteok: boolean;
     remotive: boolean;
     hackernews: boolean;

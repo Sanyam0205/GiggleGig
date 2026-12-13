@@ -5,6 +5,8 @@ import { kvGet, kvSet } from '../db.ts';
 import { getJson, htmlToText, isRemote, toIso, type Log, type RawJob } from './types.ts';
 
 const key = (name: string) => process.env[name]?.trim() || null;
+/** JSearch's `country` from the profile; left out (the API's own default) when the profile names none. */
+const jsearchCountry = (cfg?: SearchConfig) => { const cc = countryCode(cfg?.preferences?.country); return cc ? `&country=${cc.toLowerCase()}` : ''; };
 
 /** JSearch's free tier is a monthly request budget; every call is counted so a run stops before overspending it. */
 export function jsearchUsage(cfg?: SearchConfig) {
@@ -29,11 +31,11 @@ function searches(cfg: SearchConfig, max: number) {
 }
 
 /** One JSearch query (used by company search). */
-export async function jsearchQuery(query: string, log: Log, datePosted = 'month'): Promise<RawJob[]> {
+export async function jsearchQuery(query: string, log: Log, cfg?: SearchConfig, datePosted = 'month'): Promise<RawJob[]> {
   const k = key('JSEARCH_API_KEY');
   if (!k) { log('JSearch skipped: no JSEARCH_API_KEY'); return []; }
-  if (!spendJsearch(undefined, log)) return [];
-  const url = `https://jsearch.p.rapidapi.com/search-v2?query=${encodeURIComponent(query)}&country=in&date_posted=${datePosted}&num_pages=1`;
+  if (!spendJsearch(cfg, log)) return [];
+  const url = `https://jsearch.p.rapidapi.com/search-v2?query=${encodeURIComponent(query)}${jsearchCountry(cfg)}&date_posted=${datePosted}&num_pages=1`;
   const r = await getJson<{ data: { jobs: any[] } }>(url, { headers: { 'x-rapidapi-key': k, 'x-rapidapi-host': 'jsearch.p.rapidapi.com' } });
   return (r.data?.jobs ?? []).map(jsearchToRaw);
 }
@@ -69,7 +71,7 @@ export async function fetchJSearch(cfg: SearchConfig, log: Log): Promise<RawJob[
   const jobs: RawJob[] = [];
   for (const { q, where } of searches(cfg, cfg.sources.apis.jsearchPerRun)) {
     if (!spendJsearch(cfg, log)) break;
-    const url = `https://jsearch.p.rapidapi.com/search-v2?query=${encodeURIComponent(`${q} in ${where}`)}&country=in&date_posted=3days&num_pages=1${cfg.remote.only ? '&remote_jobs_only=true&work_from_home=true' : ''}`;
+    const url = `https://jsearch.p.rapidapi.com/search-v2?query=${encodeURIComponent(`${q} in ${where}`)}${jsearchCountry(cfg)}&date_posted=3days&num_pages=1${cfg.remote.only ? '&remote_jobs_only=true&work_from_home=true' : ''}`;
     try {
       const r = await getJson<{ data: { jobs: any[] } }>(url, { headers: { 'x-rapidapi-key': k, 'x-rapidapi-host': 'jsearch.p.rapidapi.com' } });
       jobs.push(...(r.data?.jobs ?? []).map(jsearchToRaw));

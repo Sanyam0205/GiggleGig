@@ -58,12 +58,12 @@
   },
   "sources": {
     "ats": true,
+    "engineBoards": [],
     "jobspy": {
       "enabled": true,
       "sites": [
         "linkedin",
         "indeed",
-        "google",
         "glassdoor"
       ],
       "locations": [],

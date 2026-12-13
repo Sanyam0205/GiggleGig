@@ -5,6 +5,7 @@
 import { existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { db, setJobStatus, withLock } from '../db.ts';
+import { stillOpen } from '../pipeline/jd.ts';
 import { pool, startRun } from '../agent.ts';
 import { loadSearch, preferenceRules } from '../config.ts';
 import { getJob } from '../store.ts';
@@ -158,11 +159,12 @@ export async function evaluatePending(limit = 6, ids?: string[], answer?: string
 
 async function evaluateNow(limit: number, ids?: string[], answer?: string) {
   const run = startRun('evaluate:batch');
-  const targets = ids ?? (db.prepare(`SELECT id FROM jobs WHERE status = 'sourced' AND triage IS NOT NULL
+  // Roles the user named are checked first: a posting that closed since it was found is not worth an evaluation.
+  const targets = ids ? await stillOpen(ids, run.log) : (db.prepare(`SELECT id FROM jobs WHERE status = 'sourced' AND triage IS NOT NULL
       AND json_extract(triage, '$.verdict') = 'PASS' AND report_num IS NULL
       AND COALESCE(json_extract(triage, '$.evalFailed'), 0) < ${MAX_EVAL_FAILURES} AND json_extract(triage, '$.blocked') IS NULL
       ORDER BY json_extract(triage, '$.score') DESC, first_seen DESC LIMIT ?`).all(limit) as any[]).map((r) => r.id as string);
-  if (!targets.length) { run.finish('nothing passed triage'); return { evaluated: 0 }; }
+  if (!targets.length) { run.finish(ids ? 'the posting has closed; nothing to evaluate' : 'nothing passed triage'); return { evaluated: 0 }; }
   run.log(`Full A–G evaluation of ${targets.length} role(s)`);
   let ok = 0;
   await pool(targets, 2, async (id) => {

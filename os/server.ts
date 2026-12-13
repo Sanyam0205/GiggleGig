@@ -19,6 +19,7 @@ import { CONTEXT_DIR, DESK_DIR, OUTPUT_DIR, ROOT, findPython } from './paths.ts'
 import { acknowledgeGmail, addQueue, getJob, gmailAcknowledged, jobDir, pipelineCounts, STAGES, weakSpots } from './store.ts';
 import { importConnections, warmCounts, warmPaths } from './contacts.ts';
 import { normCompany } from './pipeline/ingest.ts';
+import { stillOpen } from './pipeline/jd.ts';
 import { ntfyTopic, push } from './notify.ts';
 import './engine/sync.ts';
 import { syncFromTracker } from './engine/sync.ts';
@@ -256,6 +257,15 @@ function applyEdits(item: any, edits: unknown) {
   if (!['pending', 'approved'].includes(item.status)) throw new Error(`slip is already ${item.status}; it can no longer be edited`);
   item.body = { ...item.body, body: (edits as any).body };
   db.prepare('UPDATE queue SET body = ? WHERE id = ?').run(JSON.stringify(item.body), item.id);
+}
+
+/** Approving an application slip checks its posting first. A closed posting is skipped and its slip withdrawn, and the approval refused. */
+export async function refuseClosed(id: number) {
+  const item = db.prepare('SELECT kind, job_id, status FROM queue WHERE id = ?').get(id) as { kind: string; job_id: string | null; status: string } | undefined;
+  if (item?.kind !== 'application' || !item.job_id || item.status !== 'pending') return;
+  if ((await stillOpen([item.job_id], () => {})).length) return;
+  const why = (db.prepare('SELECT note FROM job_history WHERE job_id = ? ORDER BY id DESC LIMIT 1').get(item.job_id) as { note?: string } | undefined)?.note;
+  throw new Error(`Not approved: ${why ?? 'the posting has closed'}. The role is skipped and its slip withdrawn.`);
 }
 
 export function decide(id: number, action: string, edits?: unknown) {
@@ -583,7 +593,11 @@ const routes: [string, RegExp, Handler][] = [
     if ((await readBody(req)).confirm !== 'PURGE') throw new Error('Type PURGE to delete the previous candidate\'s data for good.');
     return purgeQuarantine();
   }],
-  ['POST', /^\/api\/queue\/(\d+)\/(approve|reject|done)$/, async (req, _r, m) => decide(Number(m[1]), m[2], (await readBody(req)).edits)],
+  ['POST', /^\/api\/queue\/(\d+)\/(approve|reject|done)$/, async (req, _r, m) => {
+    const { edits } = await readBody(req);
+    if (m[2] === 'approve') await refuseClosed(Number(m[1]));
+    return decide(Number(m[1]), m[2], edits);
+  }],
   ['GET', /^\/api\/runs$/, (_q, _r, _m, url) => db.prepare(`SELECT r.*, j.company FROM runs r LEFT JOIN jobs j ON j.id = r.job_id
       ORDER BY r.id DESC LIMIT ?`).all(Number(url.searchParams.get('limit') ?? 100))],
   ['GET', /^\/api\/runs\/(\d+)$/, (_q, _r, m) => ({

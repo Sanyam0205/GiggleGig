@@ -15,19 +15,20 @@ import { fetchFirecrawlApi } from '../sources/firecrawl-api.ts';
 import { fetchRendered } from '../sources/rendered.ts';
 import { fetchAdzuna, fetchJooble, fetchJSearch } from '../sources/apis.ts';
 import type { RawJob } from '../sources/types.ts';
-import { ingest, normCompany, type IngestStats } from './ingest.ts';
+import { db } from '../db.ts';
+import { ingest, normCompany, retireStale, type IngestStats } from './ingest.ts';
 
 const ATS: Ats[] = ['greenhouse', 'lever', 'ashby', 'workable', 'smartrecruiters'];
 
-/** Boards the agent scouts discover get polled directly from then on. */
-function addBoards(boards: { company: string; ats: string; slug: string }[] = [], log: (s: string) => void) {
+/** Boards the agent scouts and the board finder discover get polled directly from then on (tier 3). Returns how many were new. */
+export function addBoards(boards: { company: string; ats: string; slug: string }[] = [], log: (s: string) => void, note = 'auto-discovered by scout') {
   const path = join(CONTEXT_DIR, 'target-companies.json');
   const file = existsSync(path) ? JSON.parse(readFileSync(path, 'utf8')) : { companies: [] };
   const known = new Set(file.companies.map((c: TargetCompany) => normCompany(c.name)));
   let added = 0;
   for (const b of boards) {
     if (!ATS.includes(b.ats as Ats) || !b.slug || known.has(normCompany(b.company))) continue;
-    file.companies.push({ name: b.company, tier: 3, ats: b.ats, slug: b.slug, notes: 'auto-discovered by scout' });
+    file.companies.push({ name: b.company, tier: 3, ats: b.ats, slug: b.slug, notes: note });
     known.add(normCompany(b.company));
     added++;
   }
@@ -35,6 +36,7 @@ function addBoards(boards: { company: string; ats: string; slug: string }[] = []
     writeFileSync(path, JSON.stringify(file, null, 2) + '\n');
     log(`Added ${added} discovered boards to target-companies.json`);
   }
+  return added;
 }
 
 export interface ScoutOverrides { cfg?: SearchConfig; targets?: TargetCompany[]; label?: string }
@@ -43,6 +45,7 @@ export async function scout(only?: string[], o: ScoutOverrides = {}) {
   const cfg = o.cfg ?? loadSearch();
   const targets = o.targets ?? loadTargets();
   const run = startRun(o.label ?? 'scout');
+  const start = (db.prepare(`SELECT datetime('now') t`).get() as { t: string }).t;   // same format as jobs.last_seen
   const KEYED = ['jsearch', 'adzuna', 'jooble'];
   const on = (name: string) => !only?.length || only.includes(name) || (only.includes('apis') && KEYED.includes(name));
   const src = cfg.sources;
@@ -83,8 +86,13 @@ export async function scout(only?: string[], o: ScoutOverrides = {}) {
   }
 
   await Promise.all(tasks);
-  const summary = `${stats.seen} seen · ${stats.inserted} new · ${stats.merged} already known · ${stats.filtered} filtered out`;
+  // Only a full scout may call a role "no longer listed": the fast lane or a one-source run sees too little.
+  const full = !only?.length && !o.cfg && !o.targets;
+  const r = retireStale(cfg, full ? start : undefined);
+  const retired = r.aged + r.unseen;
+  const summary = `${stats.seen} seen · ${stats.inserted} new · ${stats.merged} already known · ${stats.filtered} filtered out` +
+    (retired ? ` · ${retired} stale retired (${r.aged} too old, ${r.unseen} no longer listed)` : '');
   run.log(summary);
   run.finish(summary);
-  return stats;
+  return { ...stats, retired };
 }

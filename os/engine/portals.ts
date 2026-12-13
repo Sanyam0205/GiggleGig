@@ -1,7 +1,8 @@
 // Keeps the company-board configuration aligned with the active candidate profile.
 import { readFileSync, writeFileSync, existsSync } from 'node:fs';
 import { loadSearch, loadTargets } from '../config.ts';
-import { ENGINE_FILES, yaml } from './paths.ts';
+import { join } from 'node:path';
+import { ENGINE_DIR, ENGINE_FILES, yaml } from './paths.ts';
 import { normCompany } from '../pipeline/ingest.ts';
 
 const BOARD_URL: Record<string, (slug: string) => string> = {
@@ -42,6 +43,18 @@ export function syncPortals() {
   }
   p.tracked_companies = tracked;
 
+  // Board-wide engine feeds the owner chose; this replaces the template's (disabled, regional) list.
+  const boards: any[] = [];
+  const unknown: string[] = [];
+  for (const id of cfg.sources.engineBoards ?? []) {
+    const [provider, role] = id.split(':');
+    if (!/^[a-z0-9-]+$/.test(provider) || !existsSync(join(ENGINE_DIR, 'providers', `${provider}.mjs`))) { unknown.push(id); continue; }
+    boards.push(provider === 'startup-jobs' && role
+      ? { name: `Startup Jobs — ${role} (remote)`, provider, startup_jobs: { role, workplace: 'remote' }, enabled: true }
+      : { name: provider, provider, enabled: true });
+  }
+  p.job_boards = boards;
+
   const header = '# managed-by: GiggleGig — derived from the active candidate profile and search settings.\n';
   writeFileSync(ENGINE_FILES.portals, header + yaml.dump(p, { lineWidth: 160, noRefs: true }));
   return {
@@ -50,5 +63,7 @@ export function syncPortals() {
     queries: p.search_queries.length,
     locations: cfg.locations.length,
     titles: cfg.titleInclude.length,
+    boards: boards.length,
+    unknownBoards: unknown,
   };
 }

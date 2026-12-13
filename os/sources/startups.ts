@@ -23,11 +23,16 @@ function nextData(html: string): any {
 async function eachPage<T>(name: string, items: T[], log: Log, fn: (item: T) => Promise<RawJob[]>): Promise<RawJob[]> {
   const jobs: RawJob[] = [];
   const failures: string[] = [];
-  for (const item of items) {
-    try { jobs.push(...await fn(item)); } catch (e: any) { failures.push(`${item}: ${e.message}`); }
+  let stopped = '';
+  for (const [i, item] of items.entries()) {
+    try { jobs.push(...await fn(item)); } catch (e: any) {
+      failures.push(`${item}: ${e.message}`);
+      // Rate-limited: every later page would fail too, so stop asking this board for the rest of the run.
+      if (/^429\b/.test(e.message)) { stopped = `; rate-limited (429), ${items.length - i - 1} pages left for the next run`; break; }
+    }
     await pause(1200);
   }
-  log(`${name} → ${jobs.length} postings${failures.length ? ` (${failures.length} of ${items.length} pages failed: ${failures[0]})` : ''}`);
+  log(`${name} → ${jobs.length} postings${failures.length ? ` (${failures.length} of ${items.length} pages failed: ${failures[0]}${stopped})` : ''}`);
   return jobs;
 }
 
@@ -98,9 +103,15 @@ export async function fetchHimalayas(cfg: SearchConfig, log: Log): Promise<RawJo
 
 export async function fetchRemoteRocketship(cfg: SearchConfig, log: Log): Promise<RawJob[]> {
   const b = cfg.sources.startups;
-  const urls = b.rocketshipRoles.flatMap((role) => [1, 2, 3].map((n) => `https://www.remoterocketship.com/country/${b.remoteCountry.toLowerCase().replace(/\s+/g, '-')}/jobs/${role}/?page=${n}`));
-  return eachPage('RemoteRocketship', urls, log, async (url) => {
-    const rows = nextData(await page(url)).props?.pageProps?.initialJobOpenings ?? [];
+  const base = `https://www.remoterocketship.com/country/${b.remoteCountry.toLowerCase().replace(/\s+/g, '-')}/jobs`;
+  // One item per role, so a role slug the site does not know fails once, by name, instead of on all three pages.
+  return eachPage('RemoteRocketship', b.rocketshipRoles, log, async (role) => {
+    const rows: any[] = [];
+    for (const n of [1, 2, 3]) {
+      if (n > 1) await pause(1200);
+      try { rows.push(...(nextData(await page(`${base}/${role}/?page=${n}`)).props?.pageProps?.initialJobOpenings ?? [])); }
+      catch (e) { if (n === 1) throw e; break; }
+    }
     return rows.filter((j: any) => !j.dateDeleted && j.locationType === 'remote').map((j: any): RawJob => ({
       source: 'remoterocketship', company: j.company?.name ?? 'Unknown', title: j.roleTitle, remote: true,
       location: `Remote, ${j.location ?? b.remoteCountry}`, url: j.url, applyUrl: j.url,
@@ -132,7 +143,8 @@ export async function fetchWeWorkRemotely(_cfg: SearchConfig, log: Log): Promise
 
 export async function fetchInstahyre(cfg: SearchConfig, log: Log): Promise<RawJob[]> {
   // The board mixes office and remote roles and has no working remote filter, so several pages are read and narrowed here.
-  const urls = cfg.sources.startups.skills.flatMap((skill) => [0, 20, 40, 60, 80].map((offset) => `${skill}|${offset}`));
+  // The board answers about 20 requests per run before 429, so every skill's first page is read before any skill's second.
+  const urls = [0, 20, 40, 60, 80].flatMap((offset) => cfg.sources.startups.skills.map((skill) => `${skill}|${offset}`));
   return eachPage('Instahyre', urls, log, async (key) => {
     const [skill, offset] = key.split('|');
     const d = JSON.parse(await page(`https://www.instahyre.com/api/v1/job_search?skills=${encodeURIComponent(skill)}&isLandingPage=true&limit=20&offset=${offset}`));

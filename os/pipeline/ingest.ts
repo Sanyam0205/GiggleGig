@@ -1,6 +1,6 @@
 import { money, sameCurrency } from '../locale.ts';
 import { createHash } from 'node:crypto';
-import { db } from '../db.ts';
+import { db, setJobStatus } from '../db.ts';
 import type { SearchConfig } from '../config.ts';
 import { isJobLink, type RawJob } from '../sources/types.ts';
 
@@ -106,11 +106,45 @@ export function prefilter(j: RawJob, cfg: SearchConfig): string | null {
 
 export interface IngestStats { seen: number; inserted: number; merged: number; filtered: number }
 
+/** History note of a role retired because no source lists it any more. Listed again, it goes back to Review. */
+export const UNSEEN_NOTE = 'posting stale: not listed by any source since';
+const UNSEEN_DAYS = 7;
+
+/**
+ * Retire open, never-evaluated roles to `skipped`: posted more than `maxAgeDays` ago (an undated one counts from when it was first
+ * seen), or, only when `scoutStart` is given, missed by that full scout and listed by no source for UNSEEN_DAYS. Scouts run
+ * irregularly, so the unseen rule must never run on the calendar alone: after a two-week gap every role would look unseen.
+ */
+export function retireStale(cfg: SearchConfig, scoutStart?: string): { aged: number; unseen: number } {
+  const age = cfg.maxAgeDays > 0 ? `-${cfg.maxAgeDays} days` : null;   // null makes the age test false
+  const rows = db.prepare(`SELECT id, date(posted_at) posted, date(first_seen) first, date(last_seen) last,
+      datetime(COALESCE(posted_at, first_seen)) < datetime('now', ?) aged
+    FROM jobs WHERE status = 'sourced' AND report_num IS NULL AND (datetime(COALESCE(posted_at, first_seen)) < datetime('now', ?)
+      OR (? IS NOT NULL AND last_seen < ? AND last_seen < datetime('now', ?)))`)
+    .all(age, age, scoutStart ?? null, scoutStart ?? null, `-${UNSEEN_DAYS} days`) as any[];
+  let aged = 0;
+  db.exec('BEGIN');
+  try {
+    for (const r of rows) {
+      if (r.aged) aged++;
+      setJobStatus(r.id, 'skipped', !r.aged ? `${UNSEEN_NOTE} ${r.last}`
+        : r.posted ? `posting stale: posted ${r.posted}, over ${cfg.maxAgeDays} days ago`
+        : `posting stale: no posting date, first seen ${r.first}, over ${cfg.maxAgeDays} days ago`);
+    }
+    db.exec('COMMIT');
+  } catch (e) {
+    db.exec('ROLLBACK');
+    throw e;
+  }
+  return { aged, unseen: rows.length - aged };
+}
+
 export function ingest(jobs: RawJob[], cfg: SearchConfig): IngestStats {
   const stats: IngestStats = { seen: jobs.length, inserted: 0, merged: 0, filtered: 0 };
   const find = db.prepare('SELECT id, source, sources, description, apply_url, url, status FROM jobs WHERE dedupe_key = ?');
   const findUrl = db.prepare('SELECT id, source, sources, description, apply_url, url, status FROM jobs WHERE url_key = ?');
   const reopen = db.prepare(`UPDATE jobs SET status = 'sourced', filter_reason = NULL, location = ?, remote = ? WHERE id = ?`);
+  const lastNote = db.prepare('SELECT note FROM job_history WHERE job_id = ? ORDER BY id DESC LIMIT 1');
   const insert = db.prepare(`INSERT INTO jobs (id, dedupe_key, source, sources, company, title, location, remote, url, apply_url,
       description, salary_min, salary_max, currency, posted_at, status, filter_reason, url_key)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
@@ -143,6 +177,11 @@ export function ingest(jobs: RawJob[], cfg: SearchConfig): IngestStats {
         if (existing.status === 'filtered' && !prefilter(j, cfg)) {
           reopen.run(j.location ?? null, j.remote ? 1 : 0, existing.id);
           stats.filtered--;
+          stats.inserted++;
+        }
+        // Retired as no longer listed, and a source lists it again: a source was down, not the posting.
+        if (existing.status === 'skipped' && !prefilter(j, cfg) && String((lastNote.get(existing.id) as any)?.note ?? '').startsWith(UNSEEN_NOTE)) {
+          setJobStatus(existing.id, 'sourced', 'listed again: back in Review');
           stats.inserted++;
         }
         stats.merged++;

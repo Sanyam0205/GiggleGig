@@ -49,6 +49,8 @@ const commands: Record<string, { help: string; run: () => unknown | Promise<unkn
       await step('housekeeping', housekeeping);
       await step('calendar', syncInterviews);
       await step('inbox', async () => (await import('./pipeline/inbox.ts')).watchInbox());
+      // Last: the ATS sweep may run up to 90 minutes and must not hold back the morning's other steps.
+      await step('company discovery', async () => (await import('./pipeline/discover.ts')).growCompanies());
       return { followUpsDue: promoteDue(), failed };
     },
   },
@@ -144,8 +146,12 @@ const commands: Record<string, { help: string; run: () => unknown | Promise<unkn
     help: 'rescreen [job-id …] — fetch full job descriptions and review again: named roles, or every role first reviewed on a partial description',
     run: async () => (await import('./pipeline/rescreen.ts')).rescreen(args),
   },
+  discover: {
+    help: 'discover — find boards for companies whose roles passed triage, then the reverse ATS sweep (up to 90 min, resumes)',
+    run: async () => (await import('./pipeline/discover.ts')).growCompanies(),
+  },
   closed: {
-    help: 'closed — skip open LinkedIn roles whose page says they no longer accept applications',
+    help: 'closed — re-check every open, not-yet-applied role with the engine liveness check; skip the closed ones',
     run: async () => (await import('./pipeline/jd.ts')).sweepClosed(),
   },
   'track-applied': {
@@ -338,7 +344,7 @@ const commands: Record<string, { help: string; run: () => unknown | Promise<unkn
 };
 
 // Nothing searches, scores or tailors while there is no finished candidate profile to measure it against.
-const NEEDS_CANDIDATE = new Set(['fill', 'briefing', 'scout', 'score', 'score-legacy', 'triage', 'evaluate', 'tailor', 'fastlane', 'company', 'mode', 'calendar', 'inbox', 'watch']);
+const NEEDS_CANDIDATE = new Set(['fill', 'briefing', 'scout', 'score', 'score-legacy', 'triage', 'evaluate', 'tailor', 'fastlane', 'company', 'discover', 'mode', 'calendar', 'inbox', 'watch']);
 const entry = commands[cmd];
 const candidate = candidateState();
 if (entry && NEEDS_CANDIDATE.has(cmd) && candidate.state !== 'ready') {
