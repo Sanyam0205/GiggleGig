@@ -7,7 +7,7 @@ import { loadSearch } from './config.ts';
 
 export function ntfyTopic() {
   let t = process.env.NTFY_TOPIC || kvGet('ntfy_topic');
-  if (!t) { t = `jobsearch-${randomBytes(9).toString('base64url').toLowerCase().replace(/[^a-z0-9]/g, '')}`; kvSet('ntfy_topic', t); }
+  if (!t) { t = `gigglegig-${randomBytes(9).toString('base64url').toLowerCase().replace(/[^a-z0-9]/g, '')}`; kvSet('ntfy_topic', t); }
   return t;
 }
 

@@ -105,7 +105,7 @@ describe('scheduler', () => {
   it('writes a Windows job script that sets the environment and logs output', () => {
     const script = taskScript(list[1], { CLAUDE_BIN: 'C:\\Users\\me\\.local\\bin\\claude.exe' }, 'C:\\node\\node.exe', 'C:\\app', 'C:\\app\\data\\logs');
     expect(script).toContain('set "GIGGLEGIG_SCHEDULED=1"');
-    expect(script).toContain('"C:\\node\\node.exe" "C:\\app\\os\\cli.ts" briefing >> "C:\\app\\data\\logs\\os.jobsearch.briefing.log" 2>&1');
+    expect(script).toContain('"C:\\node\\node.exe" "C:\\app\\os\\cli.ts" briefing >> "C:\\app\\data\\logs\\os.gigglegig.briefing.log" 2>&1');
     expect(script.split('\r\n').length).toBeGreaterThan(3);
   });
 });

@@ -14,12 +14,12 @@ export interface Job { label: string; args: string[]; when: { calendar?: { Hour:
 /** The same five jobs on every platform. */
 export function jobs(fastlaneMinutes = 90): Job[] {
   return [
-    { label: 'os.jobsearch.desk', args: ['serve'], when: { keepAlive: true } },
-    { label: 'os.jobsearch.briefing', args: ['briefing'], when: { calendar: { Hour: 7, Minute: 0 } } },
+    { label: 'os.gigglegig.desk', args: ['serve'], when: { keepAlive: true } },
+    { label: 'os.gigglegig.briefing', args: ['briefing'], when: { calendar: { Hour: 7, Minute: 0 } } },
     // Scout only; the fast lane and the morning briefing score what it finds, so plan usage stays predictable.
-    { label: 'os.jobsearch.scout', args: ['scout', 'ats', 'jobspy', 'jsearch', 'adzuna', 'jooble', 'startups', 'firecrawl', 'firecrawlApi', 'rendered', 'remoteok', 'remotive', 'gmail'], when: { interval: 4 * 3600 } },
-    { label: 'os.jobsearch.watch', args: ['watch'], when: { interval: 1800 } },
-    { label: 'os.jobsearch.fastlane', args: ['fastlane'], when: { interval: fastlaneMinutes * 60 } },
+    { label: 'os.gigglegig.scout', args: ['scout', 'ats', 'jobspy', 'jsearch', 'adzuna', 'jooble', 'startups', 'firecrawl', 'firecrawlApi', 'rendered', 'remoteok', 'remotive', 'gmail'], when: { interval: 4 * 3600 } },
+    { label: 'os.gigglegig.watch', args: ['watch'], when: { interval: 1800 } },
+    { label: 'os.gigglegig.fastlane', args: ['fastlane'], when: { interval: fastlaneMinutes * 60 } },
   ];
 }
 
