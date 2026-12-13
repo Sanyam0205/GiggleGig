@@ -1,3 +1,4 @@
+import { Referral } from '../parts/Referral';
 import { useEffect, useState } from 'react';
 import { api, ago, formatPay, useStream } from '../api';
 import { useToast } from '../App';
@@ -131,17 +132,7 @@ export function JobSheet({ id, back }: { id: string; back: string }) {
           </section>
         )}
 
-        <section>
-          <h3>Warm paths at {job.company}</h3>
-          {job.warmPaths.length === 0
-            ? <p className="muted small">No connections at {job.company} yet. Import your LinkedIn connections under Profile → Contacts to see warm paths here.</p>
-            : job.warmPaths.slice(0, 6).map((c: any) => (
-              <div key={c.id} className="li">
-                <span>{c.linkedin ? <a href={c.linkedin} target="_blank" rel="noreferrer">{c.name}</a> : c.name}<span className="sub block">{c.role ?? ''} · {c.relationship}</span></span>
-                <button className="btn ghost small" disabled={busy === `ref${c.id}`} onClick={() => act(`ref${c.id}`, () => api.referral(id, c.id), `Drafting a referral ask to ${c.name} — it lands on Today.`)}>Draft referral ask</button>
-              </div>
-            ))}
-        </section>
+        <Referral jobId={id} company={job.company} />
 
         <section>
           <div className="tabs" role="tablist">

@@ -509,3 +509,11 @@ details.how ol { margin: 8px 0 0 20px; display: grid; gap: 4px; }
 .ip-lane { font-weight: 700; color: var(--red-text); white-space: nowrap; }
 .ip-n { color: var(--ink-2); }
 @media (max-width: 760px) { .ip-row { grid-template-columns: 16px minmax(0, 1fr) auto; } .ip-n { grid-column: 2 / -1; } }
+
+/* ── Freshness and referral desk ─────────────────────────────────── */
+.age { font-weight: 600; }
+.age.fresh { color: var(--ok, #1b7f4b); }
+.age.old { color: var(--red); }
+td.stale { color: var(--red); }
+.referral textarea, .referral input { font: inherit; padding: 6px 8px; border: 1px solid currentColor; border-radius: 4px; background: transparent; color: inherit; }
+.referral { margin-top: 16px; }

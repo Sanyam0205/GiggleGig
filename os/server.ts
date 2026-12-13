@@ -18,6 +18,7 @@ import { countryCode, countryName } from './locale.ts';
 import { CONTEXT_DIR, DESK_DIR, OUTPUT_DIR, ROOT, findPython } from './paths.ts';
 import { acknowledgeGmail, addQueue, getJob, gmailAcknowledged, jobDir, pipelineCounts, STAGES, weakSpots } from './store.ts';
 import { importConnections, warmCounts, warmPaths } from './contacts.ts';
+import { logReferralAsk, referralKit } from './referral.ts';
 import { normCompany } from './pipeline/ingest.ts';
 import { stillOpen } from './pipeline/jd.ts';
 import { ntfyTopic, push } from './notify.ts';
@@ -141,20 +142,26 @@ const GROUP_ENABLED = (cfg: ReturnType<typeof loadSearch>, group: string) => ({
 
 function sourcesReport() {
   const cfg = loadSearch();
-  const rows = db.prepare('SELECT sources, status, fit_score, last_seen FROM jobs').all() as any[];
-  const stats = new Map<string, { found: number; passed: number; scored: number; matched: number; lastSeen: string | null }>();
+  const rows = db.prepare('SELECT sources, status, fit_score, last_seen, COALESCE(posted_at, first_seen) AS born FROM jobs').all() as any[];
+  const stats = new Map<string, { found: number; passed: number; scored: number; matched: number; lastSeen: string | null; newest: string | null; fresh7: number }>();
   const specific = PLATFORMS.filter((p) => !p.prefix.endsWith(':'));
   for (const r of rows) {
     for (const src of new Set<string>(JSON.parse(r.sources))) {
       // Exact platform first; "gmail:otta" etc. fall through to the catch-all for its group.
       const p = specific.find((x) => src.startsWith(x.prefix)) ?? PLATFORMS.find((x) => src.startsWith(x.prefix));
       if (!p) continue;
-      const s = stats.get(p.key) ?? { found: 0, passed: 0, scored: 0, matched: 0, lastSeen: null };
+      const s = stats.get(p.key) ?? { found: 0, passed: 0, scored: 0, matched: 0, lastSeen: null, newest: null, fresh7: 0 };
       s.found++;
       if (r.status !== 'filtered') s.passed++;
       if (r.fit_score != null) s.scored++;
       if (r.fit_score != null && r.fit_score >= cfg.thresholds.skip) s.matched++;
       if (!s.lastSeen || r.last_seen > s.lastSeen) s.lastSeen = r.last_seen;
+      // How new the postings themselves are: a source can answer every run and still list only old roles.
+      if (r.status !== 'filtered' && r.born) {
+        const born = String(r.born).replace('T', ' ').slice(0, 19);
+        if (!s.newest || born > s.newest) s.newest = born;
+        if (Date.now() - Date.parse(born.replace(' ', 'T') + 'Z') <= 7 * 86_400_000) s.fresh7++;
+      }
       stats.set(p.key, s);
     }
   }
@@ -166,7 +173,7 @@ function sourcesReport() {
     platforms: PLATFORMS.map((p) => ({
       ...p,
       enabled: GROUP_ENABLED(cfg, p.group) && (p.group !== 'jobspy' || cfg.sources.jobspy.sites.includes(p.key.split(':')[1])),
-      ...(stats.get(p.key) ?? { found: 0, passed: 0, scored: 0, matched: 0, lastSeen: null }),
+      ...(stats.get(p.key) ?? { found: 0, passed: 0, scored: 0, matched: 0, lastSeen: null, newest: null, fresh7: 0 }),
     })),
     groups: {
       ats: { enabled: cfg.sources.ats, boards: loadTargets().filter((t) => t.ats && t.slug).length, careerSitesOnly: loadTargets().filter((t) => !t.slug).length },
@@ -328,7 +335,7 @@ function companies(q: string) {
 
 function companyDetail(name: string) {
   const key = normCompany(name);
-  const jobs = (db.prepare(`SELECT id, company, title, location, remote, status, fit_score, fit, sources, first_seen, apply_url, salary_min, salary_max, currency, report_num, score5, decision, confidence, legitimacy, archetype, summary, triage, engine_status
+  const jobs = (db.prepare(`SELECT id, company, title, location, remote, status, fit_score, fit, sources, first_seen, posted_at, apply_url, salary_min, salary_max, currency, report_num, score5, decision, confidence, legitimacy, archetype, summary, triage, engine_status
     FROM jobs WHERE status != 'filtered' AND company LIKE ? ORDER BY fit_score DESC NULLS LAST, first_seen DESC`).all(`%${name}%`) as any[])
     .filter((j) => normCompany(j.company).includes(key) || key.includes(normCompany(j.company)))
     .map((j) => decorate(j));
@@ -352,7 +359,7 @@ function today() {
       WHERE i.scheduled_at >= datetime('now', '-2 hours') ORDER BY i.scheduled_at LIMIT 5`).all(),
     newMatches: (() => {
       const warm = warmCounts();
-      return (db.prepare(`SELECT id, company, title, location, remote, fit_score, fit, status, sources, first_seen, apply_url,
+      return (db.prepare(`SELECT id, company, title, location, remote, fit_score, fit, status, sources, first_seen, posted_at, apply_url,
         salary_min, salary_max, currency, report_num, score5, decision, confidence, legitimacy, archetype, summary, triage, engine_status, jd_status, jd_source FROM jobs WHERE status IN ('shortlisted','needs-referral')
         OR (status = 'sourced' AND json_extract(triage, '$.verdict') = 'PASS')
         ORDER BY first_seen DESC, fit_score DESC LIMIT 12`).all() as any[]).map((j) => {
@@ -361,7 +368,7 @@ function today() {
     })(),
     recent: (() => {
       const warm = warmCounts();
-      return (db.prepare(`SELECT id, company, title, location, remote, fit_score, fit, status, sources, first_seen, apply_url,
+      return (db.prepare(`SELECT id, company, title, location, remote, fit_score, fit, status, sources, first_seen, posted_at, apply_url,
         salary_min, salary_max, currency, updated_at, report_num, score5, decision, confidence, legitimacy, archetype, summary, triage, engine_status, jd_status, jd_source FROM jobs WHERE status IN ('evaluating','tailoring')
         OR (updated_at >= datetime('now', '-1 day') AND status NOT IN ('sourced','filtered'))
         ORDER BY status IN ('evaluating','tailoring') DESC, updated_at DESC LIMIT 20`).all() as any[]).map((j) => {
@@ -473,7 +480,7 @@ const routes: [string, RegExp, Handler][] = [
     if (p.get('platform')) { where.push('sources LIKE ?'); args.push(`%"${p.get('platform')}%`); }
     if (p.get('company')) { where.push('company LIKE ?'); args.push(`%${p.get('company')}%`); }
     const warm = warmCounts();
-    return db.prepare(`SELECT id, company, title, location, remote, status, fit_score, fit, source, sources, first_seen, updated_at, apply_url,
+    return db.prepare(`SELECT id, company, title, location, remote, status, fit_score, fit, source, sources, first_seen, posted_at, updated_at, apply_url,
       salary_min, salary_max, currency, report_num, score5, decision, confidence, legitimacy, archetype, summary, triage, engine_status, jd_status, jd_source FROM jobs WHERE ${where.join(' AND ')} ORDER BY fit_score DESC NULLS LAST, first_seen DESC LIMIT 1000`).all(...args)
       .map((j: any) => {
         return { ...decorate(j), warm: warm.get(normCompany(j.company)) ?? 0 };
@@ -517,6 +524,8 @@ const routes: [string, RegExp, Handler][] = [
   }],
   ['POST', /^\/api\/runs\/(\d+)\/dismiss$/, (_q, _r, m) => ({ dismissed: Number(db.prepare(`UPDATE runs SET status = 'done', ended_at = datetime('now') WHERE id = ? AND status = 'needs-user'`).run(Number(m[1])).changes) })],
   ['POST', /^\/api\/jobs\/([\w-]+)\/kit$/, (_q, _r, m) => startPipeline('skill', ['application-kit', m[1]], `kit:${m[1]}`)],
+  ['GET', /^\/api\/jobs\/([\w-]+)\/referral-kit$/, (_q, _r, m) => referralKit(m[1])],
+  ['POST', /^\/api\/jobs\/([\w-]+)\/referral-log$/, async (req, _r, m) => logReferralAsk(m[1], await readBody(req))],
   ['POST', /^\/api\/jobs\/([\w-]+)\/referral$/, async (req, _r, m) => {
     const { contactId } = await readBody(req);
     const c = db.prepare('SELECT name FROM contacts WHERE id = ?').get(Number(contactId)) as any;

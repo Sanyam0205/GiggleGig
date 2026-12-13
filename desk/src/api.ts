@@ -7,7 +7,7 @@ export interface QueueItem {
 }
 export interface JobRow {
   id: string; company: string; title: string; location: string | null; remote: number; status: string;
-  fit_score: number | null; source: string; sources: string; first_seen: string; updated_at: string; apply_url: string | null;
+  fit_score: number | null; source: string; sources: string; first_seen: string; posted_at?: string | null; updated_at: string; apply_url: string | null;
 }
 export interface MatchRow extends JobRow {
   verdict: string | null; rationale: string | null; salary_min: number | null; salary_max: number | null; currency: string | null;
@@ -23,6 +23,11 @@ export interface MatchRow extends JobRow {
   dimensions?: Record<string, number> | null;
 }
 export interface Contact { id: number; company: string; name: string; role: string | null; linkedin: string | null; email: string | null; relationship: string; last_contact_at: string | null; notes: string | null }
+export interface ReferralKit {
+  company: string; links: { label: string; url: string; why: string }[];
+  draft: { connectionNote: string; ask: string; followup1: string; followup2: string };
+  contacts: Contact[]; asks: { id: number; kind: string; status: string; title: string; due_at: string | null; created_at: string; name: string | null }[];
+}
 export interface CompanyRow { company: string; n: number; feasible: number; best: number | null; matched: number; seen: string; warm: number; tier: number | null; board: string | null }
 export interface CompanyDetail {
   name: string; jobs: MatchRow[]; filtered: number; filteredReasons: { reason: string; n: number }[];
@@ -37,7 +42,7 @@ export interface AlertsInfo {
 }
 export interface Platform {
   key: string; group: string; name: string; prefix: string; how: string; enabled: boolean;
-  found: number; passed: number; scored: number; matched: number; lastSeen: string | null;
+  found: number; passed: number; scored: number; matched: number; lastSeen: string | null; newest?: string | null; fresh7?: number;
 }
 export interface SourcesReport {
   platforms: Platform[];
@@ -85,6 +90,8 @@ export const api = {
   engineAction: (a: 'update-check' | 'update' | 'verify') => req<{ code: number; result: any }>(`/api/engine/${a}`, { method: 'POST' }),
   tailor: (id: string, notes?: string) => req(`/api/jobs/${id}/tailor`, { method: 'POST', body: JSON.stringify({ notes }) }),
   kit: (id: string) => req(`/api/jobs/${id}/kit`, { method: 'POST' }),
+  referralKit: (id: string) => req<ReferralKit>(`/api/jobs/${id}/referral-kit`),
+  referralLog: (id: string, b: { name: string; role?: string; linkedin?: string; body?: string }) => req<{ queueId: number; contactId: number }>(`/api/jobs/${id}/referral-log`, { method: 'POST', body: JSON.stringify(b) }),
   referral: (id: string, contactId: number) => req(`/api/jobs/${id}/referral`, { method: 'POST', body: JSON.stringify({ contactId }) }),
   companySearch: (name: string) => req<{ started?: string; already?: boolean; name: string }>('/api/company-search', { method: 'POST', body: JSON.stringify({ name }) }),
   companyResearch: (name: string) => req('/api/companies/research', { method: 'POST', body: JSON.stringify({ name }) }),

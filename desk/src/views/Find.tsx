@@ -24,12 +24,13 @@ export function Find({ company }: { company?: string }) {
         <section className="source">
           <div className="source-head"><h3>Where roles came from</h3><span className="sp" /><a className="small" href="#/profile/sources">Turn sources on or off</a></div>
           <table className="ledger compact">
-            <thead><tr><th>Source</th><th className="r">Found</th><th className="r">Passed the filters</th><th className="r">Matched</th><th className="r hide-sm">Latest</th></tr></thead>
+            <thead><tr><th>Source</th><th className="r">Found</th><th className="r">Passed the filters</th><th className="r">Matched</th><th className="r">Fresh (7d)</th><th className="r hide-sm">Newest posting</th></tr></thead>
             <tbody>
               {found.map((p) => (
                 <tr key={p.key}><td><div className="t">{p.name}</div><div className="sub">{p.how}</div></td>
                   <td className="r">{p.found.toLocaleString()}</td><td className="r">{p.passed}</td><td className="r">{p.matched ? <b>{p.matched}</b> : 0}</td>
-                  <td className="r sub hide-sm">{p.lastSeen ? ago(p.lastSeen) : '—'}</td></tr>
+                  <td className="r">{p.fresh7 ? <b>{p.fresh7}</b> : <span className="sub">0</span>}</td>
+                  <td className={`r sub hide-sm${p.newest && Date.now() - Date.parse(p.newest.replace(' ', 'T') + 'Z') > 7 * 86_400_000 ? ' stale' : ''}`}>{p.newest ? ago(p.newest) : '—'}{p.lastSeen && Date.now() - Date.parse(p.lastSeen.replace(' ', 'T') + 'Z') > 5 * 86_400_000 ? ' · not refreshed in 5d+' : ''}</td></tr>
               ))}
             </tbody>
           </table>

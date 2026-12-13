@@ -8,6 +8,15 @@ export const fitOf = (j: MatchRow): number | null => (j.fit_score != null ? j.fi
 /** The box's rule weight is its fit: the strongest roles are the heaviest boxes on the page. */
 export const weightOf = (f: number | null) => (f == null ? 'w3' : f >= 4.5 ? 'w5' : f >= 4 ? 'w4' : 'w3');
 
+/** When the posting went live: the date the board gave, else when this app first saw it (marked as an estimate). */
+export function postedAge(j: { posted_at?: string | null; first_seen: string }): { days: number; label: string; estimated: boolean } {
+  const t = (v: string) => Date.parse(v.includes('T') ? v : `${v.replace(' ', 'T')}Z`);
+  const stamp = j.posted_at ?? j.first_seen;
+  const days = Math.max(0, Math.floor((Date.now() - t(stamp)) / 86_400_000));
+  const label = days === 0 ? 'today' : days === 1 ? '1d ago' : days < 14 ? `${days}d ago` : `${Math.round(days / 7)}w ago`;
+  return { days, label, estimated: !j.posted_at };
+}
+
 const CLOSED = ['skipped', 'rejected', 'withdrawn'];
 const BUSY: Record<string, string> = {
   evaluating: 'Evaluating', tailoring: 'Tailoring', 'awaiting-approval': 'CV ready', approved: 'Approved', applied: 'Applied',
@@ -94,6 +103,7 @@ export function Classified({ j, selected, onOpen, picked, onPick }: {
   const reason = j.report_num ? (j.rationale ?? j.nextAction) : j.triage?.reason ?? j.rationale;
   const sources = [...new Set<string>(JSON.parse(j.sources || '[]').map(platformName))];
   const jd = (j as any).jd_status as string | undefined;
+  const age = postedAge(j);
   return (
     <div
       role="option"
@@ -114,7 +124,7 @@ export function Classified({ j, selected, onOpen, picked, onPick }: {
       <div className="by">{j.company}{sources.length ? <span> · via {sources.slice(0, 2).join(', ')}</span> : null}</div>
       {reason && <p>{reason}</p>}
       <div className="row">
-        <span>{[where || 'Location not stated', pay].filter(Boolean).join(' · ')}</span>
+        <span>{[where || 'Location not stated', pay].filter(Boolean).join(' · ')} · <span className={`age${age.days <= 3 ? ' fresh' : age.days > 14 ? ' old' : ''}`} title={age.estimated ? 'The board gave no date: counted from when this app first saw it' : 'Posted'}>{age.estimated ? 'seen ' : 'posted '}{age.label}</span></span>
         {fit != null && <span className="fit">{fit.toFixed(1)}<small>{j.report_num ? 'of 5' : 'review'}</small></span>}
       </div>
       {(BUSY[j.status] || j.decision || (jd && jd !== 'full') || CLOSED.includes(j.status)) && (

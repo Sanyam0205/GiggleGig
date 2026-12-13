@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
 import { api, ago, useLive, useStream, type MatchRow } from '../api';
 import { useToast } from '../App';
-import { Classified, JdText, fitOf, isRemote, payOf, placeOf, quickChecks, weightOf, yearsAsked, yearsLabel } from '../parts/Classified';
+import { Referral } from '../parts/Referral';
+import { Classified, JdText, postedAge, fitOf, isRemote, payOf, placeOf, quickChecks, weightOf, yearsAsked, yearsLabel } from '../parts/Classified';
 import { Eligibility } from '../parts/Notice';
 import { Icon } from '../parts/Icon';
 
@@ -20,6 +21,8 @@ export function Review({ openId }: { openId?: string }) {
   const toast = useToast();
   const [view, setView] = useState<View>('worth');
   const [only, setOnly] = useState({ remote: false, onsite: false, pay: false, jd: false });
+  const [fresh, setFresh] = useState<0 | 3 | 7>(0);
+  const [newest, setNewest] = useState(true);
   const [q, setQ] = useState('');
   const [sel, setSel] = useState<string | null>(null);
   const [picked, setPicked] = useState<Set<string>>(new Set());
@@ -30,7 +33,8 @@ export function Review({ openId }: { openId?: string }) {
     .filter((j) => view !== 'passed' || j.triage?.verdict === 'PASS' || (j.fit_score ?? 0) >= 70)
     .filter((j) => view !== 'evaluated' || Boolean(j.report_num))
     .filter((j) => (!only.remote || isRemote(j)) && (!only.onsite || !isRemote(j)) && (!only.pay || Boolean(payOf(j))) && (!only.jd || (j as any).jd_status === 'full'))
-    .sort((a, b) => (fitOf(b) ?? 0) - (fitOf(a) ?? 0)), [data, view, only]);
+    .filter((j) => !fresh || postedAge(j).days <= fresh)
+    .sort((a, b) => (newest ? postedAge(a).days - postedAge(b).days || (fitOf(b) ?? 0) - (fitOf(a) ?? 0) : (fitOf(b) ?? 0) - (fitOf(a) ?? 0))), [data, view, only, fresh, newest]);
   const current = rows.find((j) => j.id === (sel ?? openId)) ?? rows[0] ?? null;
   // On a phone a role opens as its own page (#/review/<id>), so the back button closes it.
   const phoneRole = openId && narrow() ? (data ?? []).find((j) => j.id === openId) ?? null : null;
@@ -85,6 +89,9 @@ export function Review({ openId }: { openId?: string }) {
           <button aria-pressed={only.onsite} onClick={() => toggle('onsite')}>On-site</button>
           <button aria-pressed={only.pay} onClick={() => toggle('pay')}>Pay stated</button>
           <button aria-pressed={only.jd} onClick={() => toggle('jd')}>Full JD</button>
+          <button aria-pressed={fresh === 3} onClick={() => setFresh(fresh === 3 ? 0 : 3)} title="Posted in the last 3 days">New (3d)</button>
+          <button aria-pressed={fresh === 7} onClick={() => setFresh(fresh === 7 ? 0 : 7)} title="Posted in the last 7 days">This week</button>
+          <button aria-pressed={newest} onClick={() => setNewest(!newest)} title="Within each fit band, newest postings first">Newest first</button>
         </div>
         <span className="sp" />
         <label className="search"><Icon name="search" size={16} /><input placeholder="Company or role" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search roles" /></label>
@@ -155,7 +162,7 @@ function Reader({ j, onTailor, onEvaluate, onSkip, onRescreen }: {
   return (
     <aside className="reader" aria-label={`${j.title} at ${j.company}`}>
       <h2>{j.title}</h2>
-      <div className="meta"><b>{j.company}</b> · {placeOf(j) ?? 'Location not stated'} · found {ago(j.first_seen)}</div>
+      <div className="meta"><b>{j.company}</b> · {placeOf(j) ?? 'Location not stated'} · {postedAge(j).estimated ? 'seen' : 'posted'} {postedAge(j).label} · found {ago(j.first_seen)}</div>
       <div className="q">
         <div>{j.report_num ? 'Evaluation' : 'Quick review'}<b>{fit != null ? fit.toFixed(1) : '—'}</b></div>
         <div>Pay<b>{payOf(j) ?? 'Not stated'}</b></div>
@@ -176,6 +183,7 @@ function Reader({ j, onTailor, onEvaluate, onSkip, onRescreen }: {
         {j.apply_url && <a className="btn ghost" href={j.apply_url} target="_blank" rel="noreferrer">Posting <Icon name="open" size={14} /></a>}
         <button className="btn reject" onClick={() => onSkip(j)}>Skip</button>
       </div>
+      <Referral jobId={j.id} company={j.company} compact />
       <p className="keys"><kbd>j</kbd><kbd>k</kbd> move · <kbd>t</kbd> tailor · <kbd>e</kbd> evaluate · <kbd>s</kbd> skip · <kbd>o</kbd> posting · <kbd>x</kbd> pick · <a href={`#/review/job/${j.id}`}>History, contacts and notes</a></p>
     </aside>
   );
