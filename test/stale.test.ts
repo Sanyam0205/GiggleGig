@@ -2,7 +2,8 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { defaultSearch, type SearchConfig } from '../os/config.ts';
 import { db } from '../os/db.ts';
-import { ingest, retireStale, UNSEEN_NOTE } from '../os/pipeline/ingest.ts';
+import { ingest, prefilter, retireStale, UNSEEN_NOTE } from '../os/pipeline/ingest.ts';
+import { addManualJob } from '../os/store.ts';
 import type { RawJob } from '../os/sources/types.ts';
 
 const cfg: SearchConfig = { ...defaultSearch(), titleInclude: ['engineer'], titleExclude: [], locations: [], maxAgeDays: 21 };
@@ -59,5 +60,18 @@ describe('retireStale', () => {
 
   it('a zero maxAgeDays never retires everything', () => {
     expect(retireStale({ ...cfg, maxAgeDays: 0 }).aged).toBe(0);
+  });
+});
+
+describe('what ingest treats as already known or in date', () => {
+  beforeEach(() => db.exec('DELETE FROM job_history; DELETE FROM jobs;'));
+
+  it('a pasted role is not re-added when a scout finds the same link', () => {
+    addManualJob('https://example.test/jobs/pasted', 'JD');
+    expect(ingest([job('pasted', { url: 'https://example.test/jobs/pasted?utm_source=feed' })], cfg)).toMatchObject({ inserted: 0, merged: 1 });
+  });
+
+  it('maxAgeDays 0 means no age limit, as it does in retireStale', () => {
+    expect(prefilter(job('ancient', { postedAt: '2020-01-01T00:00:00.000Z' }), { ...cfg, maxAgeDays: 0 })).toBeNull();
   });
 });

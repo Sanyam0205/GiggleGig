@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { db, kvGet, kvSet, statusHooks } from '../db.ts';
 import { ENGINE_DATA, ENGINE_FILES } from './paths.ts';
 import { engineScript } from './run.ts';
+import { dedupeKey, urlKey } from '../pipeline/ingest.ts';
 import { applyReport, bucketFor, parseReport, reportPath } from './reports.ts';
 
 export const CANONICAL = ['Evaluated', 'Applied', 'Responded', 'Assessment', 'Interview', 'Offer', 'Hired', 'Rejected', 'Discarded', 'SKIP'] as const;
@@ -56,8 +57,11 @@ export function syncFromTracker() {
       const parsed = parseReport(path);
       const url = parsed.header.url ?? row.url ?? null;
       const id = `co${row.report.padStart(4, '0')}`.padEnd(12, '0').slice(0, 12);
-      db.prepare(`INSERT OR IGNORE INTO jobs (id, dedupe_key, source, sources, company, title, url, apply_url, status)
-        VALUES (?, ?, 'manual', '["manual"]', ?, ?, ?, ?, 'sourced')`).run(id, `report|${row.report}`, row.company, row.role, url, url);
+      // The scout's own keys, so it merges into this row later. A second report for the same company and title keeps its own key.
+      const key = dedupeKey({ company: row.company, title: row.role } as Parameters<typeof dedupeKey>[0]);
+      const taken = db.prepare('SELECT 1 FROM jobs WHERE dedupe_key = ?').get(key);
+      db.prepare(`INSERT OR IGNORE INTO jobs (id, dedupe_key, source, sources, company, title, url, apply_url, status, url_key)
+        VALUES (?, ?, 'manual', '["manual"]', ?, ?, ?, ?, 'sourced', ?)`).run(id, taken ? `report|${row.report}` : key, row.company, row.role, url, url, urlKey(url));
       applyReport(id, parsed);
       db.prepare('UPDATE jobs SET status = ? WHERE id = ?').run(bucketFor(parsed.summary?.final_decision, parsed.summary?.score), id);
       job = db.prepare('SELECT id, status, engine_status FROM jobs WHERE id = ?').get(id);

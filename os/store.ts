@@ -6,6 +6,7 @@ import { db, kvGet, kvSet, setJobStatus } from './db.ts';
 import { JOBS_OUT } from './paths.ts';
 import { renderResume } from './render.ts';
 import { alertSlip } from './notify.ts';
+import { urlKey } from './pipeline/ingest.ts';
 
 export const STAGES = [
   'sourced', 'evaluating', 'shortlisted', 'needs-referral', 'tailoring', 'awaiting-approval', 'approved', 'applied',
@@ -56,8 +57,8 @@ export function findJobs(q: string, statuses?: string[]) {
 export function addManualJob(url: string, description: string, company = 'Unknown', title = 'Unknown role') {
   const key = `manual|${url}`;
   const id = createHash('sha1').update(key).digest('hex').slice(0, 12);
-  db.prepare(`INSERT OR IGNORE INTO jobs (id, dedupe_key, source, sources, company, title, url, apply_url, description)
-    VALUES (?, ?, 'manual', '["manual"]', ?, ?, ?, ?, ?)`).run(id, key, company, title, url, url, description);
+  db.prepare(`INSERT OR IGNORE INTO jobs (id, dedupe_key, source, sources, company, title, url, apply_url, description, url_key)
+    VALUES (?, ?, 'manual', '["manual"]', ?, ?, ?, ?, ?, ?)`).run(id, key, company, title, url, url, description, urlKey(url));
   return id;
 }
 

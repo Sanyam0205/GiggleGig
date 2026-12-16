@@ -84,7 +84,7 @@ export function prefilter(j: RawJob, cfg: SearchConfig): string | null {
   const floor = cfg.preferences?.minAnnualSalary;
   const top = floor ? comparablePay(j.salaryMax, j.currency, cfg) : null;
   if (floor && top != null && top < floor) return `pay: top of range ${money(top, j.currency, cfg.preferences?.locale)} a year`;
-  if (j.postedAt) {
+  if (j.postedAt && cfg.maxAgeDays > 0) {
     const ageDays = (Date.now() - Date.parse(j.postedAt)) / 86_400_000;
     if (ageDays > cfg.maxAgeDays) return `stale: ${Math.round(ageDays)}d old`;
   }

@@ -11,7 +11,9 @@ vi.mock('../os/engine/run.ts', async (original) => ({
 vi.mock('../os/pipeline/jd.ts', async (original) => ({ ...(await original<typeof import('../os/pipeline/jd.ts')>()), fillJds: vi.fn(async () => undefined) }));
 vi.mock('../os/notify.ts', async (original) => ({ ...(await original<typeof import('../os/notify.ts')>()), alertNewMatches: vi.fn(async () => undefined) }));
 
+import { defaultSearch } from '../os/config.ts';
 import { db } from '../os/db.ts';
+import { ingest } from '../os/pipeline/ingest.ts';
 import { evaluateJob } from '../os/engine/evaluate.ts';
 import { ENGINE_DATA, ENGINE_FILES } from '../os/engine/paths.ts';
 import { applyReport, parseReport } from '../os/engine/reports.ts';
@@ -139,6 +141,17 @@ describe('tracker mirror', () => {
       { report_num: '305', status: 'shortlisted', engine_status: 'Evaluated', fit_score: 84 },
     ]);
     expect(db.prepare(`SELECT COUNT(*) n FROM jobs WHERE report_num = '302'`).get()).toEqual({ n: 0 });
+  });
+
+  it('a scout does not re-add an adopted role, by its link or by its company and title', () => {
+    syncFromTracker();
+    const count = () => (db.prepare('SELECT COUNT(*) n FROM jobs').get() as any).n;
+    const before = count();
+    ingest([{ source: 'remoteok', company: 'Another Spelling', title: 'Other words', url: 'https://example.test/jobs/1?utm_source=x' }], defaultSearch());
+    expect(count()).toBe(before);
+    const t = readTracker()[0];
+    ingest([{ source: 'remoteok', company: t.company, title: t.role, url: 'https://example.test/elsewhere/9' }], defaultSearch());
+    expect(count()).toBe(before);
   });
 });
 
