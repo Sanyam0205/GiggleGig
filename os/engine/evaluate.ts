@@ -1,4 +1,4 @@
-// Full A–G evaluation of one job with the career-ops batch worker spec, run safely through our agent runner.
+// Full A–G evaluation of one job with the engine's batch worker spec, run safely through our agent runner.
 // Mirrors batch/batch-runner.sh: reserve a report number, prefetch the JD, resolve the worker prompt with the data-root
 // and personalization blocks, run the worker, then merge the tracker. Unlike the runner we never pass
 // --dangerously-skip-permissions: the worker gets ENGINE_TOOLS only.

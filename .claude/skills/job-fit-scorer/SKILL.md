@@ -10,4 +10,4 @@ This command runs the embedded engine (`modes/oferta.md`). Follow `playbook/engi
 truth rules and the desk hand-off.
 
 Run the engine's **oferta** mode (`modes/oferta.md`) on the job. For a desk job id, get its URL and JD with `node os/cli.ts job <id>` (it writes `output/jobs/<id>/jd.md`).
-Write the report and tracker TSV exactly as the mode specifies, run `cd engine/career-ops && node merge-tracker.mjs`, then `node os/cli.ts engine sync`.
+Write the report and tracker TSV exactly as the mode specifies, run `cd core && node merge-tracker.mjs`, then `node os/cli.ts engine sync`.

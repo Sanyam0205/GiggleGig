@@ -1,9 +1,9 @@
-// Where career-ops (the engine) and its user layer live, and how to load its own libraries.
+// Where the engine (core/) and its user layer live, and how to load its own libraries.
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import { DATA_ROOT, ROOT } from '../paths.ts';
 
-export const ENGINE_DIR = join(ROOT, 'engine/career-ops');
+export const ENGINE_DIR = join(ROOT, 'core');
 export const ENGINE_DATA = join(DATA_ROOT, 'engine-data');
 export const ENGINE_FILES = {
   cv: join(ENGINE_DATA, 'cv.md'),
@@ -23,4 +23,4 @@ const engineRequire = createRequire(join(ENGINE_DIR, 'package.json'));
 export const yaml = engineRequire('js-yaml') as { load: (s: string) => any; dump: (o: unknown, opts?: object) => string };
 
 /** Env every engine process gets: the data root, so scripts and agents read engine-data/. */
-export const ENGINE_ENV = { CAREER_OPS_ROOT: ENGINE_DATA, CAREER_OPS_CLI: 'claude' };
+export const ENGINE_ENV = { GG_ENGINE_ROOT: ENGINE_DATA, GG_ENGINE_CLI: 'claude' };

@@ -1,4 +1,4 @@
-// CV tailoring with the career-ops pdf mode: keywords → skill gap → tailored payload → title/structure checks →
+// CV tailoring with the engine's pdf mode: keywords → skill gap → tailored payload → title/structure checks →
 // build-cv-html → verify-cv-facts (hard gate) → generate-pdf (one A4 page) → keyword coverage.
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync, statSync, writeFileSync } from 'node:fs';
@@ -105,7 +105,7 @@ export async function tailorWithEngine(jobId: string, notes?: string) {
     tools: ENGINE_TOOLS,
     maxTurns: 90,
     timeoutMs: 30 * 60_000,
-    prompt: `Run career-ops pdf mode (modes/pdf.md, full pipeline) for report #${job.report_num} (${job.report_path}): ${job.title} at ${job.company}.
+    prompt: `Run the engine's pdf mode (modes/pdf.md, full pipeline) for report #${job.report_num} (${job.report_path}): ${job.title} at ${job.company}.
 The JD is archived in that report. Use cv.md as the only source of truth, the template and page_format from config/profile.yml,
 and render with generate-pdf.mjs --report=${job.report_num} --max-pages=1 --strict-pages. Run verify-cv-facts.mjs and do not ship a CV it blocks.
 Run keyword-match.mjs on the result. Unattended: surface every warning (title mismatch, gaps, fact-gate findings) in your final summary instead of asking.

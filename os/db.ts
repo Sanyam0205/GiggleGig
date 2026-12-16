@@ -121,7 +121,7 @@ const MIGRATIONS = ['ALTER TABLE queue ADD COLUMN due_at TEXT', 'ALTER TABLE run
   'ALTER TABLE jobs ADD COLUMN notified_at TEXT',
   `CREATE TABLE IF NOT EXISTS inbox_seen (thread_id TEXT PRIMARY KEY, kind TEXT, company TEXT, job_id TEXT, summary TEXT, ts TEXT NOT NULL DEFAULT (datetime('now')))`,
   'CREATE INDEX IF NOT EXISTS contacts_company ON contacts(company)',
-  // career-ops engine fields: the report, its 1–5 score and Machine Summary, triage, and the tracker status.
+  // engine fields: the report, its 1–5 score and Machine Summary, triage, and the tracker status.
   'ALTER TABLE jobs ADD COLUMN report_num TEXT',
   'ALTER TABLE jobs ADD COLUMN report_path TEXT',
   'ALTER TABLE jobs ADD COLUMN score5 REAL',
@@ -188,7 +188,7 @@ export function migrateCodexEra() {
 }
 migrateCodexEra();
 
-/** Listeners for status moves (the career-ops bridge mirrors them into its tracker). */
+/** Listeners for status moves (the engine bridge mirrors them into its tracker). */
 export const statusHooks: ((jobId: string, status: string, note?: string) => void)[] = [];
 
 export function setJobStatus(jobId: string, status: string, note?: string) {

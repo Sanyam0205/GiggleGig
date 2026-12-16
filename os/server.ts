@@ -50,17 +50,12 @@ function authorized(req: IncomingMessage, url: URL) {
   return cookie === token() || url.searchParams.get('t') === token();
 }
 
-function cleanBrand(value: unknown) {
-  return JSON.stringify(value).replace(/career[ -]?ops(?: engine)?/gi, 'GiggleGig')
-    .replace(/GiggleGig/gi, 'GiggleGig').replace(/Placement Desk/gi, 'GiggleGig');
-}
-
 /** A malformed escape in a file path becomes '', which names no file. */
 const decodePath = (s: string) => { try { return decodeURIComponent(s); } catch { return ''; } };
 
 const json = (res: ServerResponse, body: unknown, status = 200) => {
   res.writeHead(status, { 'content-type': 'application/json' });
-  res.end(cleanBrand(body));
+  res.end(JSON.stringify(body));
 };
 
 async function readBody(req: IncomingMessage): Promise<any> {
@@ -398,7 +393,7 @@ function today() {
 }
 
 /**
- * One job row as the desk sees it. career-ops reports win: 1–5 score, decision, confidence, legitimacy, and an
+ * One job row as the desk sees it. Engine reports win: 1–5 score, decision, confidence, legitimacy, and an
  * eligibility row built from Block B's requirement table. Roles scored before the engine keep their legacy fields.
  */
 function decorate(j: any) {
@@ -471,7 +466,7 @@ function tick() {
   if (qStamp !== cursor.queue) { cursor.queue = qStamp; payload.queueChanged = true; }
   if (jStamp !== cursor.job) { cursor.job = jStamp; payload.jobsChanged = true; }
   if (!Object.keys(payload).length) return;
-  const msg = `data: ${cleanBrand(payload)}\n\n`;
+  const msg = `data: ${JSON.stringify(payload)}\n\n`;
   for (const c of clients) c.write(msg);
 }
 
@@ -518,13 +513,10 @@ const routes: [string, RegExp, Handler][] = [
   }],
   ['GET', /^\/api\/engine$/, async () => {
     const doctor = await engineScript('doctor.mjs', ['--json'], { timeoutMs: 60_000 });
-    const update = kvGet('engine_update');
-    return { doctor: doctor.json ?? null, update: update ? JSON.parse(update) : null, version: readIf(join(ENGINE_DIR, 'VERSION'))?.split(/\s/)[0] ?? null };
+    return { doctor: doctor.json ?? null, version: readIf(join(ENGINE_DIR, 'VERSION'))?.split(/\s/)[0] ?? null };
   }],
-  ['POST', /^\/api\/engine\/(update-check|update|verify)$/, async (_q, _r, m) => {
-    const args = m[1] === 'update-check' ? ['update-system.mjs', ['check', '--force']] : m[1] === 'update' ? ['update-system.mjs', ['apply', '--confirm']] : ['verify-pipeline.mjs', []];
-    const r = await engineScript(args[0] as string, args[1] as string[], { timeoutMs: 600_000 });
-    if (m[1] === 'update-check' && r.json) kvSet('engine_update', JSON.stringify({ ...r.json, checkedAt: new Date().toISOString() }));
+  ['POST', /^\/api\/engine\/verify$/, async () => {
+    const r = await engineScript('verify-pipeline.mjs', [], { timeoutMs: 600_000 });
     return { code: r.code, result: r.json ?? (r.stdout.trim().split('\n').slice(-25).join('\n') || r.stderr.trim().slice(-2000)) };
   }],
   // A role that asks for applications by email: an email slip built from the tailored material, for the user to preview.

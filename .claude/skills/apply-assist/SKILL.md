@@ -9,4 +9,4 @@ argument-hint: "<report number | desk job-id>"
 This command runs the embedded engine (`modes/apply.md`). Follow `playbook/engine-bridge.md` for paths, scripts,
 truth rules and the desk hand-off.
 
-Run the engine's **apply** mode (`modes/apply.md`) interactively, including its preflight (blacklist, duplicate and repost checks, liveness, knock-out screens). Use only the browser launch options from `node apply-scope.mjs launch-options`. Never click Submit/Send/Apply. When the user confirms they submitted: `cd engine/career-ops && node set-status.mjs --report <N> Applied`.
+Run the engine's **apply** mode (`modes/apply.md`) interactively, including its preflight (blacklist, duplicate and repost checks, liveness, knock-out screens). Use only the browser launch options from `node apply-scope.mjs launch-options`. Never click Submit/Send/Apply. When the user confirms they submitted: `cd core && node set-status.mjs --report <N> Applied`.

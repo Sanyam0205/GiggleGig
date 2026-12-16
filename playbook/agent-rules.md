@@ -44,7 +44,7 @@ Candidate source files are rewritten during a new resume intake. Generated repor
 ```
 npm run desk                          # local API + desk server (port 4321 by default); needs the desk built first
 npm run desk:dev                      # Vite development desk
-npm run briefing                      # scan, review, engine update check, tracker sync, housekeeping, interview sync, hiring-email check; tailors only if automation.tailor is "auto" (default "manual")
+npm run briefing                      # scan, review, tracker sync, housekeeping, interview sync, hiring-email check; tailors only if automation.tailor is "auto" (default "manual")
 npm run scout                         # scan configured sources
 npm run score                         # review new jobs
 node os/cli.ts triage 40              # preliminary role review

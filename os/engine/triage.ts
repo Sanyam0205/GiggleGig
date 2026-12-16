@@ -1,4 +1,4 @@
-// career-ops two-pass triage: a cheap go/no-go on each sourced role using only modes/_brief.md (modes/triage.md).
+// Two-pass triage: a cheap go/no-go on each sourced role using only modes/_brief.md (modes/triage.md).
 // We batch several postings per call and keep the engine's exact output line, so verdicts match its own triage.
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';

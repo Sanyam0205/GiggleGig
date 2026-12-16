@@ -1,4 +1,4 @@
-// Tracker ↔ desk. career-ops owns statuses (data/applications.md, written only through its scripts);
+// Tracker ↔ desk. The engine owns statuses (data/applications.md, written only through its scripts);
 // the desk's job rows mirror them, and desk status changes are written back through set-status.mjs.
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -53,7 +53,7 @@ export function syncFromTracker() {
       .get(row.report, row.report.padStart(3, '0')) as any;
     const path = reportPath(row.report);
     if (!job && path) {
-      // A report made outside the desk (e.g. /career-ops in Claude Code): adopt it as a job row.
+      // A report made outside the desk (e.g. /engine in Claude Code): adopt it as a job row.
       const parsed = parseReport(path);
       const url = parsed.header.url ?? row.url ?? null;
       const id = `co${row.report.padStart(4, '0')}`.padEnd(12, '0').slice(0, 12);

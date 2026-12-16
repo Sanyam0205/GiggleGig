@@ -7,7 +7,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
-const ENGINE = join(ROOT, 'engine/career-ops');
+const ENGINE = join(ROOT, 'core');
 const DATA = join(ROOT, 'engine-data');
 const say = (m) => console.log(`\n▸ ${m}`);
 const warn = (m) => console.log(`  ! ${m}`);
@@ -28,13 +28,6 @@ const onPath = (bin) => Boolean(which(bin));
 const npm = (args, opts = {}) => (process.env.npm_execpath
   ? run(process.execPath, [process.env.npm_execpath, ...args], opts)
   : run('npm', args, { ...opts, shell: isWindows }));
-
-// 2. The engine is a git submodule
-say('Fetching the engine (git submodule)');
-if (!existsSync(join(ENGINE, 'package.json'))) {
-  if (!existsSync(join(ROOT, '.git'))) { console.error('engine/ is empty and this is not a git checkout. Clone with: git clone --recurse-submodules <repo-url>'); process.exit(1); }
-  if (run('git', ['submodule', 'update', '--init', '--recursive']).status !== 0) process.exit(1);
-} else console.log('  already present');
 
 // 3. Dependencies. The engine's install also downloads the Chromium its PDF renderer uses.
 say('Installing engine dependencies (includes Chromium for PDF output; a few minutes the first time)');
@@ -63,8 +56,8 @@ else if (run(which(py), ['-m', 'venv', '.venv']).status !== 0 || run(venv, ['-m'
 say('Creating local settings and empty candidate folders');
 if (!existsSync(join(ROOT, '.env'))) { copyFileSync(join(ROOT, '.env.example'), join(ROOT, '.env')); console.log('  .env created (job-board API keys are optional)'); }
 for (const d of ['context', 'engine-data/data', 'engine-data/inbox', 'engine-data/modes', 'engine-data/config', 'output', 'data']) mkdirSync(join(ROOT, d), { recursive: true });
-const marker = join(ENGINE, '.career-ops-data');
-if (!existsSync(marker)) writeFileSync(marker, '../../engine-data\n');
+const marker = join(ENGINE, '.gigglegig-engine-data');
+if (!existsSync(marker)) writeFileSync(marker, '../engine-data\n');
 const tracker = join(DATA, 'data/applications.md');
 if (!existsSync(tracker)) {
   writeFileSync(tracker, '# Applications Tracker\n\n| # | Date | Company | Role | Score | Status | PDF | Report | Notes |\n|---|------|---------|------|-------|--------|-----|--------|-------|\n');
@@ -72,7 +65,7 @@ if (!existsSync(tracker)) {
 const pipeline = join(DATA, 'data/pipeline.md');
 if (!existsSync(pipeline)) writeFileSync(pipeline, '# Pipeline — Pending URLs\n\n## Pending\n\n## Processed\n');
 // The engine copies its blank profile templates into engine-data; the resume upload fills them in.
-const init = quiet(process.execPath, ['doctor.mjs', '--json', '--init-templates'], { cwd: ENGINE, env: { ...process.env, CAREER_OPS_ROOT: DATA } });
+const init = quiet(process.execPath, ['doctor.mjs', '--json', '--init-templates'], { cwd: ENGINE, env: { ...process.env, GG_ENGINE_ROOT: DATA } });
 if (init.status !== 0 && !init.stdout.includes('onboardingNeeded')) warn(`Template setup reported a problem: ${(init.stderr || init.stdout).trim().split('\n').slice(-2).join(' ')}`);
 
 // 6. Commit guard: blocks secrets

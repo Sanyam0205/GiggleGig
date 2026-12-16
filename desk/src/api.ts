@@ -88,7 +88,7 @@ export const api = {
     req(`/api/jobs/${id}/status`, { method: 'POST', body: JSON.stringify({ status, note }) }),
   evaluate: (id: string, answer?: string) => req(`/api/jobs/${id}/evaluate`, { method: 'POST', body: JSON.stringify({ answer }) }),
   engine: () => req<any>('/api/engine'),
-  engineAction: (a: 'update-check' | 'update' | 'verify') => req<{ code: number; result: any }>(`/api/engine/${a}`, { method: 'POST' }),
+  engineAction: (a: 'verify') => req<{ code: number; result: any }>(`/api/engine/${a}`, { method: 'POST' }),
   tailor: (id: string, notes?: string) => req(`/api/jobs/${id}/tailor`, { method: 'POST', body: JSON.stringify({ notes }) }),
   kit: (id: string) => req(`/api/jobs/${id}/kit`, { method: 'POST' }),
   referralKit: (id: string) => req<ReferralKit>(`/api/jobs/${id}/referral-kit`),

@@ -9,5 +9,5 @@ argument-hint: "[company | report number] [count]"
 This command runs the embedded engine (`modes/contacto.md`). Follow `playbook/engine-bridge.md` for paths, scripts,
 truth rules and the desk hand-off.
 
-Run the engine's **contacto** mode (`modes/contacto.md`) for each target company (start from jobs at score ≥ 3.5: `node os/cli.ts find --status shortlisted,needs-referral`). Check warm paths first with `cd engine/career-ops && node linkedin-join.mjs --company "<name>" --summary` (needs `engine-data/data/Connections.csv`).
+Run the engine's **contacto** mode (`modes/contacto.md`) for each target company (start from jobs at score ≥ 3.5: `node os/cli.ts find --status shortlisted,needs-referral`). Check warm paths first with `cd core && node linkedin-join.mjs --company "<name>" --summary` (needs `engine-data/data/Connections.csv`).
 Never send. Queue the batch for approval: `{ "items": [{ "name", "company", "role", "profileUrl", "note", "why" }] }` → `node os/cli.ts queue connection - "Connection batch · <n> people" <file>`; add each person with `node os/cli.ts contact add …`.

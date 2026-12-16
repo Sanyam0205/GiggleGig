@@ -13,13 +13,6 @@ import {
 
 const [cmd, ...args] = process.argv.slice(2);
 
-/** Silent release check (AGENTS.md "Update Check"); applying an update is always your call on the desk. */
-async function engineCheckUpdate() {
-  const { engineScript } = await import('./engine/run.ts');
-  const r = await engineScript('update-system.mjs', ['check'], { timeoutMs: 60_000 });
-  const { kvSet } = await import('./db.ts');
-  if (r.json) kvSet('engine_update', JSON.stringify({ ...r.json, checkedAt: new Date().toISOString() }));
-}
 const flag = (name: string) => {
   const i = args.indexOf(`--${name}`);
   return i === -1 ? undefined : args.splice(i, 2)[1];
@@ -41,7 +34,6 @@ const commands: Record<string, { help: string; run: () => unknown | Promise<unkn
       const step = async (name: string, fn: () => unknown) => {
         try { await fn(); } catch (e: any) { failed.push(`${name}: ${e.message ?? e}`); console.error(`${name} failed: ${e.message ?? e}`); }
       };
-      await step('update check', engineCheckUpdate);
       await step('search', async () => (await import('./pipeline/search.ts')).search());
       await step('closed roles', async () => (await import('./pipeline/jd.ts')).sweepClosed());
       await step('tailor', () => tailor());
@@ -78,7 +70,7 @@ const commands: Record<string, { help: string; run: () => unknown | Promise<unkn
     return ev.evaluatePending(args.length, args, answer);
   } },
   engine: {
-    help: 'engine doctor|verify|sync|portals|update-check|update|rollback|script <name.mjs> [args] — engine tools',
+    help: 'engine doctor|verify|sync|portals|script <name.mjs> [args] — engine tools',
     run: async () => {
       const { engineScript } = await import('./engine/run.ts');
       const [sub, ...rest] = args;
@@ -87,11 +79,8 @@ const commands: Record<string, { help: string; run: () => unknown | Promise<unkn
       if (sub === 'verify') return show(await engineScript('verify-pipeline.mjs'));
       if (sub === 'sync') return syncFromTracker();
       if (sub === 'portals') return (await import('./engine/portals.ts')).syncPortals();
-      if (sub === 'update-check') return show(await engineScript('update-system.mjs', ['check', '--force']));
-      if (sub === 'update') return show(await engineScript('update-system.mjs', ['apply', '--confirm'], { timeoutMs: 600_000 }));
-      if (sub === 'rollback') return show(await engineScript('update-system.mjs', ['rollback']));
       if (sub === 'script') return show(await engineScript(rest[0], rest.slice(1)));
-      throw new Error('engine doctor|verify|sync|portals|update-check|update|rollback|script');
+      throw new Error('engine doctor|verify|sync|portals|script');
     },
   },
   mode: {
@@ -100,7 +89,7 @@ const commands: Record<string, { help: string; run: () => unknown | Promise<unkn
       const { engineAgent } = await import('./engine/run.ts');
       const model = flag('model');
       const role = { agent: `mode:${args[0]}`, role: 'mode', model };
-      const prompt = `/career-ops ${args.join(' ')}`;
+      const prompt = `/engine ${args.join(' ')}`;
       const r = await engineAgent({ ...role, maxTurns: 60, prompt });
       return { ok: r.ok, error: r.error, summary: r.text.slice(-1500) };
     },

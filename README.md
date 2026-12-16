@@ -87,12 +87,11 @@ npm run desk         # starts the desk
 Open **<http://localhost:4321>**, go to **Profile**, and choose the candidate's resume (PDF, DOCX, TXT or Markdown, up to 5 MB).
 Intake takes about two minutes (PDFs and DOCX files are converted to text first). Then press **Search now** (Today, Find or Review).
 
-If you cloned without `--recurse-submodules`, run `git submodule update --init` (setup does this for you).
 
 ### What `npm run setup` does
 It is safe to run again; each step skips what is already done.
 
-1. Checks your Node version and fetches the engine submodule (`engine/career-ops`).
+1. Checks your Node version.
 2. Installs the engine's dependencies, including the Chromium browser it uses to make PDFs.
 3. Installs and builds the desk (`desk/`).
 4. Creates a Python virtual environment in `.venv/` and installs JobSpy and pypdf (for PDF resumes). Skipped with a warning if Python 3.10+ is missing; upload DOCX then.
@@ -104,14 +103,13 @@ It is safe to run again; each step skips what is already done.
 <summary>Doing the same steps by hand</summary>
 
 ```bash
-git submodule update --init
-(cd engine/career-ops && npm install)        # also downloads Chromium for PDFs
+(cd core && npm install)                     # also downloads Chromium for PDFs
 npm --prefix desk install && npm --prefix desk run build
 python3 -m venv .venv && .venv/bin/pip install -r requirements.txt    # optional, Python 3.10+
 cp .env.example .env
 mkdir -p context output engine-data/data engine-data/inbox engine-data/modes engine-data/config data
-echo '../../engine-data' > engine/career-ops/.career-ops-data
-(cd engine/career-ops && CAREER_OPS_ROOT=../../engine-data node doctor.mjs --json --init-templates)
+echo '../engine-data' > core/.gigglegig-engine-data
+(cd core && GG_ENGINE_ROOT=../engine-data node doctor.mjs --json --init-templates)
 git config core.hooksPath .githooks
 ```
 </details>
@@ -202,7 +200,7 @@ node os/cli.ts backup | export        # snapshot data/backups/ · applications t
 node os/cli.ts dedupe                 # merge postings that arrived twice (backs up first)
 node os/cli.ts rescreen [job-id …]    # fetch full descriptions and review again
 npm run briefing                      # search + calendar + inbox in one go
-node os/cli.ts engine doctor          # health check (also: verify, update-check, update, rollback)
+node os/cli.ts engine doctor          # health check (also: verify, sync, portals)
 ```
 Until a candidate exists, every command that searches or scores says so and stops.
 
@@ -297,7 +295,7 @@ The alert's Approve and Tailor buttons work while your phone is on the same Wi-F
 |---|---|
 | `os/` | Orchestrator: sources, pipeline, agent runner and routing (`agent.ts`), the desk API (`server.ts`), the command line (`cli.ts`) |
 | `desk/` | The dashboard (React + Vite); builds to `desk/dist/` |
-| `engine/career-ops/` | The workflow engine (git submodule, pinned): scoring, evaluation reports, CV generation, the tracker. Update with `node os/cli.ts engine update` |
+| `core/` | The workflow engine: scoring, evaluation reports, CV generation, the tracker |
 | `.claude/skills/`, `.claude/agents/` | The slash-command skills and the CV/interview reviewer agents |
 | `playbook/` | Shared rubrics: fit scoring, resume rules, interview answer grading, outreach |
 | `config/` | `search.default.json` (committed) and `search.json` (your working copy, ignored) |
@@ -320,9 +318,8 @@ The alert's Approve and Tailor buttons work while your phone is on the same Wi-F
 | Every command says "no candidate yet" or "intake failed" | Upload a resume on **Profile**. If intake failed, the reason is shown there; fix it and upload again, or `node os/cli.ts restore-profile` to go back to the previous profile. |
 | `Desk not built yet` | `npm run desk:build` |
 | No LinkedIn / Indeed results | Python 3.10+ and `.venv` are needed. Re-run `npm run setup`. These sites rate-limit; fewer queries and locations help. |
-| CVs have no PDF | `cd engine/career-ops && npx playwright install chromium` |
-| `npm run doctor` says "Playwright test browser … missing" | `cd engine/career-ops && npx playwright install chromium-headless-shell` (the build must match the engine's Playwright, not a newer one) |
-| `engine/career-ops` is empty | `git submodule update --init` |
+| CVs have no PDF | `cd core && npx playwright install chromium` |
+| `npm run doctor` says "Playwright test browser … missing" | `cd core && npx playwright install chromium-headless-shell` (the build must match the engine's Playwright, not a newer one) |
 | A run is stuck | Open the **Agents** drawer and press **Stop** (or **Stop all**). Stuck jobs return to their previous stage on their own. |
 | Port 4321 is in use | `node os/cli.ts serve --port 4400` |
 | Health of the engine | `npm run doctor`, or **Profile → Usage & data → engine check** |

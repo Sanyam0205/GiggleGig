@@ -66,7 +66,7 @@ export async function scout(only?: string[], o: ScoutOverrides = {}) {
       run.log(`${name} failed: ${e.message ?? e}`);
     }));
 
-  // career-ops scan.mjs (55+ providers, liveness, dedupe) owns company boards; our own poller is the fallback.
+  // The engine's scan.mjs (55+ providers, liveness, dedupe) owns company boards; our own poller is the fallback.
   if (src.ats && on('ats')) guard('ats', cfg.engine?.enabled ? engineScan(run.log) : fetchAts(targets, run.log));
   if (src.jobspy.enabled && on('jobspy')) guard('jobspy', fetchJobSpy(cfg, run.log, (jobs) => keep('jobspy', jobs)));
   if (src.apis.jsearch && on('jsearch')) guard('jsearch', fetchJSearch(cfg, run.log));

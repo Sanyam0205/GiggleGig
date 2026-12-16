@@ -60,8 +60,8 @@ for (const f of files) {
   const label = history ? `${path} (blob ${f.slice(0, 8)})` : path;
   if (!history && FORBIDDEN_PATH.some((re) => re.test(path))) findings.push(`${path}: path must never be committed`);
   if (SKIP_CONTENT.test(path) || BINARY.test(path) || onDisk && !existsSync(f)) continue;
-  // The vendored engine is third-party code with example keys in docs; our own secrets never live there.
-  if (path.startsWith('engine/') && arg[0] !== '--staged') continue;
+  // The engine came from a third party with example keys in its docs; a staged scan still reads it.
+  if (path.startsWith('core/') && arg[0] !== '--staged') continue;
   let text;
   // A blob that cannot be read in history mode must fail the run, not pass as clean.
   if (history) text = read(f);

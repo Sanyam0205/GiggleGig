@@ -1,4 +1,4 @@
-// One entry point for "score what's new": career-ops two-pass triage, then full A–G evaluation of what passes.
+// One entry point for "score what's new": the engine's two-pass triage, then full A–G evaluation of what passes.
 import { loadSearch } from '../config.ts';
 import { db } from '../db.ts';
 import { triage } from './triage.ts';
