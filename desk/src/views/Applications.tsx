@@ -2,6 +2,7 @@ import { api, ago, useLive, type MatchRow } from '../api';
 import { useToast } from '../App';
 import { fitOf, payOf, placeOf } from '../parts/Classified';
 import { Interviews } from './Interviews';
+import { ModePanel } from '../parts/ModePanel';
 
 const STAGES: { key: string; title: string; sub: string; statuses: string[]; closed?: boolean }[] = [
   { key: 'ready', title: 'CV ready', sub: 'approve on Today, then apply', statuses: ['awaiting-approval', 'approved'] },
@@ -42,6 +43,7 @@ export function Applications() {
         );
       })}
       <section className="lane"><div className="lane-head"><h2>Interview prep</h2></div><Interviews embedded /></section>
+      <ModePanel mode="ofertas" title="Compare offers" blurb="Compares your evaluated roles at interview or offer stage side by side: pay, growth, risk. Or type the offers you want compared." inputLabel="Leave empty to compare your interview and offer roles, or name the offers" />
     </>
   );
 }

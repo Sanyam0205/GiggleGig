@@ -1,5 +1,6 @@
 import { Referral } from '../parts/Referral';
 import { Gates } from '../parts/Gates';
+import { ModePanel } from '../parts/ModePanel';
 import { useEffect, useState } from 'react';
 import { api, ago, formatPay, useStream } from '../api';
 import { useToast } from '../App';
@@ -20,7 +21,7 @@ const LOCKED = ['tailoring', 'approved', 'applied', 'interviewing', 'offer', 'ac
 export function JobSheet({ id, back }: { id: string; back: string }) {
   const toast = useToast();
   const [job, setJob] = useState<any>(null);
-  const [tab, setTab] = useState<'report' | 'jd' | 'resume' | 'kit'>('jd');
+  const [tab, setTab] = useState<'report' | 'jd' | 'resume' | 'kit' | 'letter'>('jd');
   const [notes, setNotes] = useState('');
   const [answer, setAnswer] = useState('');
   const [busy, setBusy] = useState<string | null>(null);
@@ -143,8 +144,13 @@ export function JobSheet({ id, back }: { id: string; back: string }) {
             <button role="tab" aria-selected={tab === 'jd'} onClick={() => setTab('jd')}>Job description</button>
             {hasResume && <button role="tab" aria-selected={tab === 'resume'} onClick={() => setTab('resume')}>Tailored resume</button>}
             <button role="tab" aria-selected={tab === 'kit'} onClick={() => setTab('kit')}>Application kit</button>
+            <button role="tab" aria-selected={tab === 'letter'} onClick={() => setTab('letter')}>Cover letter</button>
           </div>
           {tab === 'report' && eng?.markdown && <div className="paper report"><Markdown text={eng.markdown} /></div>}
+          {tab === 'letter' && <>
+            {job.files['cover-letter.md'] && <div className="paper report"><Markdown text={job.files['cover-letter.md']} /></div>}
+            <ModePanel mode="cover" jobId={id} title={job.files['cover-letter.md'] ? 'Write it again' : 'Write a cover letter'} blurb="Uses your evaluation of this role and your real experience. It asks you a few questions first; answer them here. It drafts only: you send it yourself." />
+          </>}
           {tab === 'jd' && <div className="paper jd">{job.description ?? 'No description captured.'}</div>}
           {tab === 'resume' && <ResumeFrame html={cvHtml} md={job.files['resume.md']} stamp={job.updated_at} />}
           {tab === 'kit' && (job.kit ? <Kit kit={job.kit} /> : (

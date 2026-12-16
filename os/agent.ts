@@ -49,7 +49,7 @@ export const CALENDAR_READ = ['list_events', 'search_events', 'get_event', 'list
 // Agents never send, draft, delete or change anything in your mail or calendar: the app prepares text on the desk,
 // and you copy it into Gmail yourself (decided 2026-11-12).
 // Credential files are never readable either, whatever a prompt-injected page asks for. `//` marks an absolute path.
-const slashes = (p: string) => p.replace(/\\/g, '/').replace(/^([A-Za-z]):/, '/$1');
+export const slashes = (p: string) => p.replace(/\\/g, '/').replace(/^([A-Za-z]):/, '/$1');
 const SECRET_PATHS = [join(ROOT, '.env'), join(ROOT, '.env.*'), join(homedir(), '.ssh/**'), join(homedir(), '.aws/**'), join(homedir(), '.config/gcloud/**')];
 export const ALWAYS_DENY = [
   'Bash(git push:*)',

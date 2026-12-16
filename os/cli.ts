@@ -83,14 +83,11 @@ const commands: Record<string, { help: string; run: () => unknown | Promise<unkn
     },
   },
   mode: {
-    help: 'mode <engine mode> [args…] [--model sonnet] — run any engine mode unattended (deep, patterns, followup, upskill, titles…)',
+    help: 'mode <engine mode> [text…] [--job <id>] [--input "<text>"] [--approve] [--model sonnet] — run an engine mode unattended (upskill, titles, ofertas, cover, add, expand, deep, patterns, followup…); it cannot change the profile unless an add/expand proposal is approved',
     run: async () => {
-      const { engineAgent } = await import('./engine/run.ts');
-      const model = flag('model');
-      const role = { agent: `mode:${args[0]}`, role: 'mode', model };
-      const prompt = `/engine ${args.join(' ')}`;
-      const r = await engineAgent({ ...role, maxTurns: 60, prompt });
-      return { ok: r.ok, error: r.error, summary: r.text.slice(-1500) };
+      const { runMode } = await import('./modes.ts');
+      const o = { jobId: flag('job'), input: flag('input'), approve: has('approve'), model: flag('model') };
+      return runMode(args[0], { ...o, input: o.input ?? (args.slice(1).join(' ') || undefined) }); // flag() and has() remove their args
     },
   },
   tailor: {
@@ -332,7 +329,7 @@ const commands: Record<string, { help: string; run: () => unknown | Promise<unkn
 };
 
 // Nothing searches, scores or tailors while there is no finished candidate profile to measure it against.
-const NEEDS_CANDIDATE = new Set(['fill', 'briefing', 'scout', 'score', 'score-legacy', 'triage', 'evaluate', 'tailor', 'fastlane', 'company', 'discover', 'mode', 'calendar', 'inbox', 'watch']);
+const NEEDS_CANDIDATE = new Set(['fill', 'briefing', 'scout', 'score', 'triage', 'evaluate', 'tailor', 'fastlane', 'company', 'discover', 'mode', 'calendar', 'inbox', 'watch']);
 const entry = commands[cmd];
 const candidate = candidateState();
 if (entry && NEEDS_CANDIDATE.has(cmd) && candidate.state !== 'ready') {

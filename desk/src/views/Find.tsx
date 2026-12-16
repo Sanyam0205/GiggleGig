@@ -1,6 +1,7 @@
 import { api, ago, useLive } from '../api';
 import { useToast } from '../App';
 import { Companies } from './Companies';
+import { ModePanel } from '../parts/ModePanel';
 
 /** Find: search everything now, or one company's own career site; and what the last search found where. */
 export function Find({ company }: { company?: string }) {
@@ -41,6 +42,7 @@ export function Find({ company }: { company?: string }) {
           )}
         </section>
       )}
+      {!company && <ModePanel mode="titles" title="Also try these titles" blurb="Suggests job titles that fit your background and that your search does not cover yet. Nothing changes until you add them to your search in Profile → Your rules." />}
     </>
   );
 }

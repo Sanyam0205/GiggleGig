@@ -130,10 +130,10 @@ bottom of the rail fixes one.
 | Area | What it is for |
 |---|---|
 | **Today** | What needs you now: CVs and messages waiting for your approval, roles agents are working on, new matches, follow-ups, the next interview, and the agent register. |
-| **Find** | **Search everything now**; one company's own career site on demand (MNCs included, see below); which sources found what. |
+| **Find** | **Search everything now**; one company's own career site on demand (MNCs included, see below); which sources found what; **Also try these titles**. |
 | **Review** | Every role worth a look, as classified boxes: the heavier the box, the better the fit. The selected role's full description, checks, pay and verdict sit beside the list. |
-| **Applications** | Everything you acted on, by stage: CV ready → Applied → Interviewing → Closed, plus interview prep. **Export CSV** and **Back up now** live here. |
-| **Profile** | Your resume and your rules; sources and alerts; contacts; usage and limits; your data (backups). |
+| **Applications** | Everything you acted on, by stage: CV ready → Applied → Interviewing → Closed, plus interview prep and **Compare offers**. **Export CSV** and **Back up now** live here. |
+| **Profile** | Your resume and your rules; **Grow your profile** (how you work and write, skills your resume leaves out, add a project, what to learn next, is a course or side project worth it); sources and alerts; contacts; usage and limits; your data (backups). |
 
 The **Agents** button in the rail opens the agent register from anywhere: every run, its steps as they happen, and **Stop**.
 
@@ -151,6 +151,9 @@ The **Agents** button in the rail opens the agent register from anywhere: every 
    a recruiter's 6-second scan, a hiring manager) read it, and one automatic revision fixes what they flag. You get a PDF and a Word copy.
 5. **Apply.** The CV waits under **Today → Waiting for you** with the reviews. **Approve** opens the apply page; you apply yourself and
    press **Mark applied**. Applied roles also go into the plain-text tracker (`engine-data/data/applications.md`).
+6. **Cover letter, if asked.** The role's **Cover letter** tab asks you a few questions, then drafts the letter. You send it yourself.
+
+Profile additions (a project, skills your resume leaves out) are shown first and written only when you press **Approve and add to my profile**; a backup is taken before.
 
 Before a big run, glance at **Profile → Usage & data**. If a Claude limit is already hit, the desk refuses to start new runs and tells you when it resets.
 
@@ -198,6 +201,7 @@ node os/cli.ts inbox                  # read hiring emails and update the pipeli
 node os/cli.ts restore-profile        # put back the profile a resume upload archived
 node os/cli.ts backup | export        # snapshot data/backups/ · applications to data/exports/
 node os/cli.ts dedupe                 # merge postings that arrived twice (backs up first)
+node os/cli.ts mode upskill           # any engine mode, unattended (upskill, titles, ofertas, cover --job <id>, deep "<company>", …); add/expand need --approve to write
 node os/cli.ts rescreen [job-id …]    # fetch full descriptions and review again
 npm run briefing                      # search + calendar + inbox in one go
 node os/cli.ts engine doctor          # health check (also: verify, sync, portals)

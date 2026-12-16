@@ -1,4 +1,6 @@
 // The desk's API: JSON endpoints, a live SSE stream tailed from SQLite, and the built React app.
+import { modeArgs, readMode } from './modes.ts';
+import { readStyle, saveStyle } from './style.ts';
 import { postingFlag, trustPosting } from './pipeline/posting-guard.ts';
 import { jobGates } from './pipeline/gates.ts';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
@@ -524,6 +526,14 @@ const routes: [string, RegExp, Handler][] = [
     return { code: r.code, result: r.json ?? (r.stdout.trim().split('\n').slice(-25).join('\n') || r.stderr.trim().slice(-2000)) };
   }],
   ['POST', /^\/api\/jobs\/([\w-]+)\/trust-posting$/, async (_req, _r, m) => { trustPosting(m[1]); return { ok: true }; }],
+  ['POST', /^\/api\/modes\/([\w-]+)$/, async (req, _r, m) => {
+    const b = await readBody(req);
+    const args = modeArgs(m[1], b);
+    return startPipeline('mode', args, `mode:${m[1]}:${typeof b.jobId === 'string' ? b.jobId : ''}`);
+  }],
+  ['GET', /^\/api\/modes\/([\w-]+)(?:\/([\w-]+))?$/, (_q, _r, m) => ({ result: readMode(m[1], m[2]), running: running.has(`mode:${m[1]}:${m[2] ?? ''}`) })],
+  ['GET', /^\/api\/profile\/style$/, () => readStyle()],
+  ['POST', /^\/api\/profile\/style$/, async (req) => saveStyle(await readBody(req))],
   // A role that asks for applications by email: an email slip built from the tailored material, for the user to preview.
   ['POST', /^\/api\/jobs\/([\w-]+)\/email-application$/, async (req, _r, m) => ({ queued: emailApplication(m[1], String((await readBody(req)).to ?? '')) })],
   // Assisted fill: what it would fill and leave, then the run itself (only from an approved application slip).

@@ -86,6 +86,10 @@ export const api = {
   job: (id: string) => req<any>(`/api/jobs/${id}`),
   setStatus: (id: string, status: string, note?: string) =>
     req(`/api/jobs/${id}/status`, { method: 'POST', body: JSON.stringify({ status, note }) }),
+  mode: (mode: string, jobId?: string) => req<{ running: boolean; result: null | { at: string; ok: boolean; text: string; error?: string; needs: null | { gate: string; detail: string; resume: string } } }>(`/api/modes/${mode}${jobId ? `/${jobId}` : ''}`),
+  runMode: (mode: string, b: { jobId?: string; input?: string; approve?: boolean }) => req<{ started?: string; already?: boolean }>(`/api/modes/${mode}`, { method: 'POST', body: JSON.stringify(b) }),
+  profileStyle: () => req<{ workStyle: string; writingSample: string }>('/api/profile/style'),
+  saveProfileStyle: (b: { workStyle: string; writingSample: string }) => req<{ workStyle: string; writingSample: string }>('/api/profile/style', { method: 'POST', body: JSON.stringify(b) }),
   trustPosting: (id: string) => req(`/api/jobs/${id}/trust-posting`, { method: 'POST' }),
   evaluate: (id: string, answer?: string) => req(`/api/jobs/${id}/evaluate`, { method: 'POST', body: JSON.stringify({ answer }) }),
   engine: () => req<any>('/api/engine'),

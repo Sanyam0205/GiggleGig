@@ -5,6 +5,7 @@ import { Sources } from './Sources';
 import { Contacts } from './Contacts';
 import { UsagePanel } from '../parts/Usage';
 import { EnginePanel } from '../parts/EnginePanel';
+import { ModePanel, StylePanel } from '../parts/ModePanel';
 
 const TABS = [
   { key: 'you', label: 'Resume & preferences' }, { key: 'sources', label: 'Sources & alerts' },
@@ -19,10 +20,25 @@ export function Profile({ tab = 'you' }: { tab?: string }) {
       <div className="tabs" role="tablist">
         {TABS.map((t) => <button key={t.key} role="tab" aria-selected={tab === t.key} onClick={() => { window.location.hash = `#/profile/${t.key}`; }}>{t.label}</button>)}
       </div>
-      {tab === 'you' && <You />}
+      {tab === 'you' && <><You /><Grow /></>}
       {tab === 'sources' && <Sources embedded />}
       {tab === 'contacts' && <Contacts embedded />}
       {tab === 'usage' && <UsageAndData />}
+    </>
+  );
+}
+
+/** Engine modes that look at the profile itself. Only an approved proposal writes to it. */
+function Grow() {
+  return (
+    <>
+      <h2 style={{ marginTop: 24 }}>Grow your profile</h2>
+      <StylePanel />
+      <ModePanel mode="expand" title="Find skills your resume leaves out" blurb="Reads your work history and proposes evidence you have but do not list. You approve each addition before it is written." approveLabel="Add the approved rows" />
+      <ModePanel mode="add" title="Add a project or article" blurb="Paste a link or describe it. You see the entry first; it is written only when you approve." inputLabel="A link, or a few lines about it" />
+      <ModePanel mode="upskill" title="What to learn next" blurb="Reads your evaluations and finds the skills that keep costing you roles, with a plan to close them." />
+      <ModePanel mode="training" title="Is this course worth it?" blurb="Weighs a course or certification against the roles you want." inputLabel="Course or certification name, or its link" />
+      <ModePanel mode="project" title="Is this side project worth it?" blurb="Weighs a portfolio project idea against the roles you want." inputLabel="Describe the project idea" />
     </>
   );
 }
