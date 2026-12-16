@@ -1,5 +1,6 @@
 {
   "name": "giggle-gig",
+  "version": "1.0.0",
   "private": true,
   "type": "module",
   "description": "Candidate-first job search workflows with a local GiggleGig desk.",

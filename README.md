@@ -86,7 +86,8 @@ npm run desk         # starts the desk
 
 Open **<http://localhost:4321>**. **Today** shows a **Getting started** list until the first search: Claude Code signed in, your resume
 uploaded on **Profile** (PDF, DOCX, TXT or Markdown, up to 5 MB; intake takes about two minutes), the facts the resume does not say, then
-**Search everything now**. The user guide is [GUIDE.md](GUIDE.md), also under **Help** in the desk.
+**Search everything now**. The user guide is [GUIDE.md](GUIDE.md), also under **Help** in the desk. To try GiggleGig without your own resume, use the
+invented [examples/sample-resume.md](examples/sample-resume.md) in a separate copy; [examples/dry-run.md](examples/dry-run.md) is the checklist for a first run with someone new.
 
 
 ### What `npm run setup` does
