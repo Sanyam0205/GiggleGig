@@ -4,6 +4,7 @@ import { useToast } from '../App';
 import { Referral } from '../parts/Referral';
 import { Classified, JdText, postedAge, fitOf, isRemote, payOf, placeOf, quickChecks, weightOf, yearsAsked, yearsLabel } from '../parts/Classified';
 import { Eligibility } from '../parts/Notice';
+import { Gates } from '../parts/Gates';
 import { Icon } from '../parts/Icon';
 
 type View = 'worth' | 'passed' | 'evaluated' | 'all';
@@ -171,6 +172,7 @@ function Reader({ j, onTailor, onEvaluate, onSkip, onRescreen }: {
         {j.decision && <div>Verdict<b>{j.decision}</b></div>}
       </div>
       {engineChecks ? <Eligibility j={j} /> : full && <Eligibility j={{ eligibility: quickChecks(j, full.description, { floor: pref.minAnnualSalary, currency: pref.currency, experience: pref.experience, country: pref.country, locations: cfg?.search?.locations }), dimensions: null } as any} />}
+      {full && <Gates job={full} />}
       <h3>Why it is here</h3>
       <p className="proof">{summary?.top_strengths?.[0] ?? j.triage?.reason ?? j.rationale ?? 'Not reviewed yet.'}</p>
       {summary?.hard_stops?.length > 0 && <p className="notice small" style={{ marginTop: 6 }}><b>Hard stop:</b> {summary.hard_stops[0]}</p>}

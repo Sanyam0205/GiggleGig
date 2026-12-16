@@ -15,6 +15,7 @@ import { engineAgent, engineScript, ENGINE_TOOLS } from './run.ts';
 import { evaluateJob } from './evaluate.ts';
 import { parseReport } from './reports.ts';
 import { alertSlip } from '../notify.ts';
+import { checkCv } from '../cv-checks.ts';
 
 /** Latest CV PDF + HTML the engine recorded for a report (data/pdf-index.tsv). */
 export function pdfFor(reportNum: string) {
@@ -108,6 +109,7 @@ export async function tailorWithEngine(jobId: string, notes?: string) {
     prompt: `Run the engine's pdf mode (modes/pdf.md, full pipeline) for report #${job.report_num} (${job.report_path}): ${job.title} at ${job.company}.
 The JD is archived in that report. Use cv.md as the only source of truth, the template and page_format from config/profile.yml,
 and render with generate-pdf.mjs --report=${job.report_num} --max-pages=1 --strict-pages. Run verify-cv-facts.mjs and do not ship a CV it blocks.
+Before writing, read ${join(ROOT, 'playbook/echo-traps.md')} and follow it.
 Run keyword-match.mjs on the result. Unattended: surface every warning (title mismatch, gaps, fact-gate findings) in your final summary instead of asking.
 ${instructions ? `Instructions for this CV:\n${instructions}` : ''}
 End with one line: TAILORED: pdf=<path> | coverage=<percent or ?> | gaps=<comma list or none>`,
@@ -117,7 +119,9 @@ End with one line: TAILORED: pdf=<path> | coverage=<percent or ?> | gaps=<comma 
   if (!out || !existsSync(out.pdf) || statSync(out.pdf).mtimeMs < started) return { error: r.error ?? 'no new PDF produced' };
   const blocked = await factGate(out.html);
   if (blocked) return { error: blocked };
-  return { r, out: { ...out, html: out.html! } };
+  const checks = checkCv(out.pdf, out.html, job.description);
+  if (checks.block) return { error: checks.block };
+  return { r, out: { ...out, html: out.html! }, warnings: checks.warnings };
   };
 
   let made = await render(notes ? `The candidate's instructions: ${notes}` : undefined);
@@ -132,7 +136,7 @@ End with one line: TAILORED: pdf=<path> | coverage=<percent or ?> | gaps=<comma 
       `Reviewer findings to address. Reorder or rephrase real facts from cv.md only; never add experience it does not contain:\n- ${findings.join('\n- ')}`].filter(Boolean).join('\n\n'));
     if (!('error' in again)) { made = again; changesFromReview = findings; }
   }
-  const { r, out } = made;
+  const { r, out, warnings } = made;
   const docx = writeDocx(out.html);
   const line = /TAILORED:\s*pdf=([^|]+)\|\s*coverage=([^|]+)\|\s*gaps=(.*)$/m.exec(r.text);
   const coverage = line ? Number.parseFloat(line[2]) : NaN;
@@ -143,7 +147,7 @@ End with one line: TAILORED: pdf=<path> | coverage=<percent or ?> | gaps=<comma 
     pdf: `engine/${urlPath(out.pdf.slice(ENGINE_DATA.length + 1))}`, html: `engine/${urlPath(out.html.slice(ENGINE_DATA.length + 1))}`,
     docx: docx ? `engine/${urlPath(docx.slice(ENGINE_DATA.length + 1))}` : null,
     fit: job.score5 ?? null, decision: job.decision, coverage: Number.isFinite(coverage) ? Math.round(coverage) : null, gaps,
-    strengths: summary?.top_strengths ?? [], hardStops: summary?.hard_stops ?? [], notes: r.text.slice(-1200),
+    strengths: summary?.top_strengths ?? [], hardStops: summary?.hard_stops ?? [], warnings, notes: r.text.slice(-1200),
   };
   writeFileSync(join(jobDir(jobId), 'review.json'), JSON.stringify({ reviews, changesFromReview, gaps, coverage: body.coverage }, null, 2));
   const slip = putApplicationSlip(jobId, `${job.title} · ${job.company}`, body);

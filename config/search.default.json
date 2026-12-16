@@ -148,7 +148,7 @@
     "jsearchMonthly": 200
   },
   "engine": {
-    "_comment": "The engine lives in a git submodule under engine/ with its data in engine-data/. Limits for its two-pass triage and full A–G evaluation.",
+    "_comment": "The engine lives in core/ with its data in engine-data/. Limits for its two-pass triage and full A–G evaluation.",
     "enabled": true,
     "triageBatch": 8,
     "evaluatePerRun": 6,

@@ -64,7 +64,7 @@ export interface SearchConfig {
    * country/locale/currency/seniority come from the resume at intake and stay blank when it does not say; the rest are the
    * candidate's own rules. Nothing downstream assumes a country, currency or level when these are blank.
    */
-  preferences?: { country?: string; locale?: string; currency?: string; seniority?: string; remotePreferred?: boolean; minAnnualSalary?: number; experience?: string; exclude?: string[]; notes?: string[] };
+  preferences?: { country?: string; locale?: string; currency?: string; seniority?: string; remotePreferred?: boolean; minAnnualSalary?: number; experience?: string; languages?: string[]; exclude?: string[]; notes?: string[] };
   sources: {
     ats: boolean;
     jobspy: { enabled: boolean; sites: string[]; locations: string[]; country: string; resultsPerQuery: number; hoursOld: number };

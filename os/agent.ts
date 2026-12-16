@@ -1,5 +1,6 @@
 // Headless agent runner on the Claude Code CLI. Each role in config/search.json `agents.routes` picks a model;
 // everything above this file only names a role and the tools it may use.
+import { postingFlag } from './pipeline/posting-guard.ts';
 import { spawn } from 'node:child_process';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
@@ -168,6 +169,8 @@ function runOnce<T>(opts: AgentOptions, route: AgentRoute): Promise<AgentResult<
       resolve({ runId, ok, text: s.text, data: s.data as T | undefined, costUsd: s.cost, error: s.error });
     };
 
+    const flagged = opts.jobId ? postingFlag(opts.jobId) : null;
+    if (flagged) { s.error = `not run: this posting ${flagged}. Open the role on the desk to read it and clear the flag.`; return finish(1, ''); }
     const blocked = blockedBy();
     if (blocked) { s.error = blocked; return finish(1, ''); }
     let child;

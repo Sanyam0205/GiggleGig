@@ -1,4 +1,5 @@
 import { Referral } from '../parts/Referral';
+import { Gates } from '../parts/Gates';
 import { useEffect, useState } from 'react';
 import { api, ago, formatPay, useStream } from '../api';
 import { useToast } from '../App';
@@ -69,6 +70,8 @@ export function JobSheet({ id, back }: { id: string; back: string }) {
             {MOVES.filter((m) => m !== job.status).map((m) => <option key={m} value={m}>{m.replace(/-/g, ' ')}</option>)}
           </select>
         </div>
+
+        <Gates job={job} />
 
         {!eng && job.status !== 'evaluating' && (
           <section className="tailor-box">

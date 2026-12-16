@@ -9,6 +9,7 @@ import { ENGINE_DATA, ENGINE_DIR, ENGINE_FILES, yaml } from './paths.ts';
 import { engineAgent } from './run.ts';
 import { fillJds } from '../pipeline/jd.ts';
 import { to100 } from './reports.ts';
+import { quarantine } from '../pipeline/posting-guard.ts';
 
 const clip = (s: string | null, n: number) => (s && s.length > n ? s.slice(0, n) + ' […]' : s ?? '');
 
@@ -27,8 +28,13 @@ async function triageNow(limit: number, ids?: string[]) {
   if (!select().length) { run.finish('nothing to triage'); return { triaged: 0 }; }
   // The full description first: a verdict on a snippet is a guess.
   await fillJds(run.log, ids?.length ? ids : select().map((j) => j.id));
-  const jobs = select();
-  if (!jobs.length) { run.finish('every posting was already closed'); return { triaged: 0 }; }
+  // Triage batches several postings into one prompt, so a flagged one is taken out before the batch is built.
+  const jobs = select().filter((j) => {
+    const why = quarantine(j.id);
+    if (why) run.log(`${j.company} · ${j.title}: not reviewed, the posting ${why}`);
+    return !why;
+  });
+  if (!jobs.length) { run.finish('nothing left to review: the postings were closed or flagged'); return { triaged: 0 }; }
 
   const threshold = Number(yaml.load(readFileSync(ENGINE_FILES.profile, 'utf8'))?.pipeline?.triage_threshold ?? 3.5);
   const spec = readFileSync(join(ENGINE_DIR, 'modes/triage.md'), 'utf8');

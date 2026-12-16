@@ -6,6 +6,7 @@ import { db, kvGet, kvSet, statusHooks } from '../db.ts';
 import { ENGINE_DATA, ENGINE_FILES } from './paths.ts';
 import { engineScript } from './run.ts';
 import { dedupeKey, urlKey } from '../pipeline/ingest.ts';
+import { freezeSent } from '../store.ts';
 import { applyReport, bucketFor, parseReport, reportPath } from './reports.ts';
 
 export const CANONICAL = ['Evaluated', 'Applied', 'Responded', 'Assessment', 'Interview', 'Offer', 'Hired', 'Rejected', 'Discarded', 'SKIP'] as const;
@@ -77,6 +78,8 @@ export function syncFromTracker() {
       const stage = FROM_ENGINE[row.status];
       db.prepare(`UPDATE jobs SET engine_status = ?, status = COALESCE(?, status), updated_at = datetime('now') WHERE id = ?`)
         .run(row.status, stage && stage !== job.status ? stage : null, job.id);
+      // A move made in the tracker bypasses setJobStatus, so the snapshot is taken here too.
+      if (stage === 'applied') { try { freezeSent(job.id); } catch (e: any) { console.warn(`Snapshot for ${job.id} failed: ${e.message}`); } }
       updated++;
     }
   }

@@ -2,11 +2,11 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { candidateState, db, setJobStatus } from './db.ts';
 import { scout } from './pipeline/scout.ts';
-import { score } from './pipeline/score.ts';
 import { promoteDue, tailor } from './pipeline/tailor.ts';
 import { syncInterviews } from './pipeline/calendar.ts';
 import { engineScore } from './engine/index.ts';
 import { housekeeping, syncFromTracker } from './engine/sync.ts';
+import { postingFlag } from './pipeline/posting-guard.ts';
 import {
   addContact, addManualJob, addQueue, findJobs, getJob, jobDir, markTailored, pipelineCounts, retro, saveFit, STAGES, weakSpots, writeJd,
 } from './store.ts';
@@ -61,7 +61,6 @@ const commands: Record<string, { help: string; run: () => unknown | Promise<unkn
     },
   },
   score: { help: 'score [evaluate-limit] — first-pass triage, then full A–G evaluation of what passes', run: () => engineScore(args[0] ? Number(args[0]) : undefined) },
-  'score-legacy': { help: 'score-legacy [limit] — the old 0–100 scorer', run: () => score(args[0] ? Number(args[0]) : undefined) },
   triage: { help: 'triage [limit] — first-pass triage only', run: async () => (await import('./engine/triage.ts')).triage(args[0] ? Number(args[0]) : undefined) },
   evaluate: { help: 'evaluate <job-id …> [--answer "<agency confirmation>"] | --pending [n] — full A–G evaluation', run: async () => {
     const ev = await import('./engine/evaluate.ts');
@@ -200,7 +199,7 @@ const commands: Record<string, { help: string; run: () => unknown | Promise<unkn
   // ── jobs (used by skills) ───────────────────────────────────────────────
   job: {
     help: 'job <id> — print job JSON and write output/jobs/<id>/jd.md',
-    run: () => { const j = getJob(args[0]); writeJd(j); return { ...j, description: j.description?.slice(0, 400) + '…', jd: `output/jobs/${j.id}/jd.md` }; },
+    run: () => { const j = getJob(args[0]); writeJd(j); return { ...j, description: postingFlag(j.id) ? '(withheld: flagged posting)' : j.description?.slice(0, 400) + '…', jd: `output/jobs/${j.id}/jd.md` }; },
   },
   find: { help: 'find [text] [--status a,b]', run: () => findJobs(args.join(' '), flag('status')?.split(',')) },
   add: {

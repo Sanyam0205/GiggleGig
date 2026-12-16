@@ -8,7 +8,6 @@ import { evaluatePending } from '../engine/evaluate.ts';
 import { triage } from '../engine/triage.ts';
 import { alertNewMatches } from '../notify.ts';
 import { rescreen } from './rescreen.ts';
-import { score as legacyScore } from './score.ts';
 import { scout } from './scout.ts';
 import { runSkill, tailor } from './tailor.ts';
 import { existsSync } from 'node:fs';
@@ -43,7 +42,7 @@ export async function fastlane() {
     done.search = await scout(['ats', 'jobspy', 'jsearch', 'adzuna', 'jooble', 'startups'], { cfg, targets, label: 'fastlane' });
   }
   if (steps.rescreen) done.rescreen = await rescreen();
-  if (steps.triage) done.triage = base.engine?.enabled ? await triage() : await legacyScore();
+  if (steps.triage && base.engine?.enabled) done.triage = await triage();
   if (steps.evaluate && base.engine?.enabled) done.evaluate = await evaluatePending(base.engine.evaluateFastlane ?? 3);
   done.alerted = await alertNewMatches();
 

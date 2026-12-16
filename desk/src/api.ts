@@ -86,6 +86,7 @@ export const api = {
   job: (id: string) => req<any>(`/api/jobs/${id}`),
   setStatus: (id: string, status: string, note?: string) =>
     req(`/api/jobs/${id}/status`, { method: 'POST', body: JSON.stringify({ status, note }) }),
+  trustPosting: (id: string) => req(`/api/jobs/${id}/trust-posting`, { method: 'POST' }),
   evaluate: (id: string, answer?: string) => req(`/api/jobs/${id}/evaluate`, { method: 'POST', body: JSON.stringify({ answer }) }),
   engine: () => req<any>('/api/engine'),
   engineAction: (a: 'verify') => req<{ code: number; result: any }>(`/api/engine/${a}`, { method: 'POST' }),

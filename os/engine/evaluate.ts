@@ -2,9 +2,10 @@
 // Mirrors batch/batch-runner.sh: reserve a report number, prefetch the JD, resolve the worker prompt with the data-root
 // and personalization blocks, run the worker, then merge the tracker. Unlike the runner we never pass
 // --dangerously-skip-permissions: the worker gets ENGINE_TOOLS only.
+import { injectionIn, postingFlag } from '../pipeline/posting-guard.ts';
 import { existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { db, setJobStatus, withLock } from '../db.ts';
+import { db, setJobStatus, withLock, kvGet } from '../db.ts';
 import { stillOpen } from '../pipeline/jd.ts';
 import { pool, startRun } from '../agent.ts';
 import { loadSearch, preferenceRules } from '../config.ts';
@@ -66,6 +67,9 @@ async function jdFile(job: any): Promise<string | null> {
     if (r.code === 0 && r.stdout.trim().length > 200) text = r.stdout;
   }
   if (!text) return null;
+  // Text fetched just now is not in the database yet, so the check in runAgent would not see it.
+  const why = postingFlag(job.id) ?? (kvGet(`posting_ok:${job.id}`) ? null : injectionIn(text));
+  if (why) throw new Error(`the posting ${why}`);
   writeFileSync(path, `# ${job.title} — ${job.company}\n\n**Location:** ${job.location ?? 'n/a'}\n**URL:** ${job.apply_url ?? job.url ?? 'n/a'}\n\n${text}\n`);
   return path;
 }

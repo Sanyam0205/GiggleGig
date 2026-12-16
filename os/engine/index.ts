@@ -4,11 +4,10 @@ import { db } from '../db.ts';
 import { triage } from './triage.ts';
 import { evaluatePending } from './evaluate.ts';
 import { syncFromTracker } from './sync.ts';
-import { score as legacyScore } from '../pipeline/score.ts';
 
 export async function engineScore(evaluateLimit?: number, onlyIds?: string[]) {
   const cfg = loadSearch();
-  if (!cfg.engine?.enabled) return legacyScore();
+  if (!cfg.engine?.enabled) return { skipped: 'the engine is off (engine.enabled in config/search.json)' };
   let t = await triage();
   // Each pass takes 80; a big scout finishes in a few passes rather than over several runs. Triage is the cheap step.
   const left = db.prepare(`SELECT 1 FROM jobs WHERE status = 'sourced' AND triage IS NULL AND report_num IS NULL LIMIT 1`);

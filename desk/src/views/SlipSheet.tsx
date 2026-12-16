@@ -131,6 +131,7 @@ export function SlipSheet({ id, back }: { id: number; back: string }) {
                 {review.changesFromReview?.length > 0 && <p className="muted" style={{ marginTop: 10, fontSize: 13 }}>Fixed after review: {review.changesFromReview.join('; ')}</p>}
               </section>
             )}
+            {(b.warnings ?? []).map((w: string, i: number) => <p key={i} className="notice small"><b>Check the CV:</b> {w}</p>)}
             {(review?.gaps ?? b.gaps ?? []).length > 0 && (
               <section>
                 <h3>Gaps the resume does not claim</h3>

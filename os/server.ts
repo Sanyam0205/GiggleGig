@@ -1,4 +1,6 @@
 // The desk's API: JSON endpoints, a live SSE stream tailed from SQLite, and the built React app.
+import { postingFlag, trustPosting } from './pipeline/posting-guard.ts';
+import { jobGates } from './pipeline/gates.ts';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { spawn } from 'node:child_process';
 import { createReadStream, existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
@@ -434,6 +436,8 @@ function jobDetail(id: string) {
     html: existsSync(join(dir, 'resume.html')) ? `/files/jobs/${id}/resume.html` : null,
     kit: readIf(join(dir, 'application.json')) ? JSON.parse(readIf(join(dir, 'application.json'))!) : null,
     applyEmails: applyEmails(job),
+    flagged: postingFlag(id),
+    gates: jobGates(job),
     warmPaths: warmPaths(job.company),
     engine: job.report_num ? {
       report: job.report_num, score: job.score5, decision: job.decision, confidence: job.confidence, legitimacy: job.legitimacy,
@@ -519,6 +523,7 @@ const routes: [string, RegExp, Handler][] = [
     const r = await engineScript('verify-pipeline.mjs', [], { timeoutMs: 600_000 });
     return { code: r.code, result: r.json ?? (r.stdout.trim().split('\n').slice(-25).join('\n') || r.stderr.trim().slice(-2000)) };
   }],
+  ['POST', /^\/api\/jobs\/([\w-]+)\/trust-posting$/, async (_req, _r, m) => { trustPosting(m[1]); return { ok: true }; }],
   // A role that asks for applications by email: an email slip built from the tailored material, for the user to preview.
   ['POST', /^\/api\/jobs\/([\w-]+)\/email-application$/, async (req, _r, m) => ({ queued: emailApplication(m[1], String((await readBody(req)).to ?? '')) })],
   // Assisted fill: what it would fill and leave, then the run itself (only from an approved application slip).

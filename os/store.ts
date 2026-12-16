@@ -1,12 +1,16 @@
 // Read/write helpers shared by the CLI (which skills call), the pipeline and the desk server.
-import { mkdirSync, writeFileSync, existsSync, readFileSync } from 'node:fs';
+import { mkdirSync, writeFileSync, existsSync, readFileSync, copyFileSync, renameSync, rmSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { join } from 'node:path';
-import { db, kvGet, kvSet, setJobStatus } from './db.ts';
-import { JOBS_OUT } from './paths.ts';
+import { db, kvGet, kvSet, setJobStatus, statusHooks } from './db.ts';
+import { DATA_ROOT, JOBS_OUT } from './paths.ts';
+import { ENGINE_DATA } from './engine/paths.ts';
+import { insideDir } from './guard.ts';
+import { checkCv } from './cv-checks.ts';
 import { renderResume } from './render.ts';
 import { alertSlip } from './notify.ts';
 import { urlKey } from './pipeline/ingest.ts';
+import { postingFlag } from './pipeline/posting-guard.ts';
 
 export const STAGES = [
   'sourced', 'evaluating', 'shortlisted', 'needs-referral', 'tailoring', 'awaiting-approval', 'approved', 'applied',
@@ -37,12 +41,40 @@ export function writeJd(job: any) {
     job.salary_min ? `- **Posted comp:** ${job.salary_min}–${job.salary_max ?? '?'} ${job.currency ?? ''}` : '',
     job.fit ? `- **Fit:** ${job.fit.score}/100 (${job.fit.verdict}) — ${job.fit.rationale}` : '',
     job.fit?.keywords?.length ? `- **Keywords:** ${job.fit.keywords.join(', ')}` : '',
-    '', '## Description', '', job.description ?? '(no description captured — fetch the apply URL)',
+    '', '## Description', '', postingFlag(job.id) ? '(withheld: this posting is flagged as unsafe for agents. Do not fetch it.)' : job.description ?? '(no description captured — fetch the apply URL)',
   ];
   const path = join(jobDir(job.id), 'jd.md');
   writeFileSync(path, lines.filter((l) => l !== '').join('\n') + '\n');
   return path;
 }
+
+/** What you applied with, kept as it was: output/jobs/<id>/sent/ is written once, when the role first becomes applied. */
+export function freezeSent(id: string) {
+  const dir = jobDir(id);
+  const sent = join(dir, 'sent');
+  if (existsSync(sent)) return false;
+  const tmp = join(dir, '.sent-partial');
+  rmSync(tmp, { recursive: true, force: true });
+  mkdirSync(tmp);
+  const job = getJob(id);
+  writeFileSync(join(tmp, 'posting.md'), `# ${job.title} — ${job.company}\n\n${job.apply_url ?? job.url ?? ''}\n\n${postingFlag(id) ? '(withheld: flagged posting)' : job.description ?? '(no description captured)'}\n`);
+  const row = db.prepare(`SELECT body FROM queue WHERE kind = 'application' AND job_id = ? AND status != 'rejected' ORDER BY id DESC LIMIT 1`).get(id) as { body: string } | undefined;
+  const body = row ? JSON.parse(row.body) : {};
+  const copy = (from: string, root: string, name: string) => {
+    if (insideDir(from, root) && existsSync(from)) copyFileSync(from, join(tmp, name));
+  };
+  for (const [key, name] of [['pdf', 'cv.pdf'], ['html', 'cv.html'], ['docx', 'cv.docx']] as const) {
+    const ref = body[key];
+    if (typeof ref !== 'string') continue;
+    if (ref.startsWith('engine/')) copy(join(ENGINE_DATA, ref.slice(7)), ENGINE_DATA, name);
+    else copy(join(DATA_ROOT, ref), DATA_ROOT, name);
+  }
+  for (const f of ['cover-letter.md', 'application.json']) copy(join(dir, f), dir, f);
+  renameSync(tmp, sent);
+  return true;
+}
+
+statusHooks.push((jobId, status) => { if (status === 'applied') freezeSent(jobId); });
 
 export function findJobs(q: string, statuses?: string[]) {
   const where: string[] = [];
@@ -92,6 +124,8 @@ export async function markTailored(id: string) {
   const blocked = await (await import('./engine/tailor.ts')).factGate(join(dir, 'resume.md'));
   if (blocked) throw new Error(blocked);
   const pdf = rendered.pdf;
+  const checks = checkCv(pdf ? join(dir, 'resume.pdf') : null, join(dir, 'resume.html'), job.description);
+  if (checks.block) throw new Error(checks.block);
   const review = existsSync(join(dir, 'review.json')) ? JSON.parse(readFileSync(join(dir, 'review.json'), 'utf8')) : null;
   const body = {
     applyUrl: job.apply_url ?? job.url,
@@ -104,6 +138,7 @@ export async function markTailored(id: string) {
     coverage: review?.coverage ?? null,
     gaps: review?.gaps ?? [],
     reviews: review?.reviews ?? [],
+    warnings: checks.warnings,
     ...(existsSync(join(dir, 'application.json')) ? { kit: JSON.parse(readFileSync(join(dir, 'application.json'), 'utf8')) } : {}),
   };
   // Re-tailoring refreshes the slip in place, keeping any application kit already attached.

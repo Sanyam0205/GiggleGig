@@ -65,3 +65,6 @@ Formatting inside strings: `**bold**` only, on the **outcome/impact phrase or th
   "pages": 1
 }
 ```
+
+## Wording
+Follow `playbook/echo-traps.md` for everything written from a posting.
