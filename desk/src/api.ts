@@ -127,6 +127,7 @@ export const api = {
       method: 'POST', body: JSON.stringify({ filename: file.name, data, mode, confirm }),
     });
   },
+  browserBoards: (b: object) => req<{ ok: boolean }>('/api/browser-boards', { method: 'POST', body: JSON.stringify(b) }),
   scoutOne: (key: string) => req(`/api/run/scout/${key}`, { method: 'POST' }),
   queueItem: (id: number) => req<any>(`/api/queue/${id}`),
   editQueue: (id: number, edits: object) => req(`/api/queue/${id}/edit`, { method: 'POST', body: JSON.stringify({ edits }) }),

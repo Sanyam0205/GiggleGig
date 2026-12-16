@@ -153,6 +153,8 @@ The **Agents** button in the rail opens the agent register from anywhere: every 
    press **Mark applied**. Applied roles also go into the plain-text tracker (`engine-data/data/applications.md`).
 6. **Cover letter, if asked.** The role's **Cover letter** tab asks you a few questions, then drafts the letter. You send it yourself.
 
+**Boards that block the other sources** (Profile → Sources & alerts → Boards read in a browser window): paste the address of a search you ran on the board yourself. **Read now** opens a visible window that is never signed in, reads one or two result pages slowly, and stops at any sign-in page or CAPTCHA. Off until you switch a board on; the board's terms may forbid automated access, and a block is your risk.
+
 Profile additions (a project, skills your resume leaves out) are shown first and written only when you press **Approve and add to my profile**; a backup is taken before.
 
 Before a big run, glance at **Profile → Usage & data**. If a Claude limit is already hit, the desk refuses to start new runs and tells you when it resets.
@@ -191,7 +193,7 @@ Open this folder in Claude Code and type, for example:
 ```bash
 node os/cli.ts                        # list every command
 node os/cli.ts scout --score         # what Search now does: every enabled source, then the quick review
-node os/cli.ts scout firecrawl        # specific sources: ats jobspy jsearch adzuna jooble startups firecrawl remoteok remotive hackernews gmail web
+node os/cli.ts scout firecrawl        # specific sources: ats jobspy jsearch adzuna jooble startups firecrawl remoteok remotive hackernews gmail web browser (browser only when named)
 node os/cli.ts evaluate <id> <id>     # full evaluation of the roles you pick
 node os/cli.ts triage 40              # quick review of up to 40 new roles
 node os/cli.ts tailor <job-id> --notes "lead with the LLM work"

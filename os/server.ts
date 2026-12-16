@@ -1,5 +1,6 @@
 // The desk's API: JSON endpoints, a live SSE stream tailed from SQLite, and the built React app.
 import { modeArgs, readMode } from './modes.ts';
+import { boardState, changeBoards, resumeBoard } from './sources/browser.ts';
 import { readStyle, saveStyle } from './style.ts';
 import { postingFlag, trustPosting } from './pipeline/posting-guard.ts';
 import { jobGates } from './pipeline/gates.ts';
@@ -132,13 +133,14 @@ const PLATFORMS: { key: string; group: string; name: string; prefix: string; how
   { key: 'firecrawl:', group: 'firecrawl', name: 'Firecrawl crawl', prefix: 'firecrawl:', how: 'Career pages and job platforms crawled with Firecrawl' },
   { key: 'firecrawl-api', group: 'firecrawlApi', name: 'Firecrawl search', prefix: 'firecrawl-api', how: 'Search API with your own key; sends role titles and locations only' },
   { key: 'rendered:', group: 'rendered', name: 'Rendered career pages', prefix: 'rendered:', how: 'Target companies whose careers page needs a browser; honours robots.txt' },
+  { key: 'browser:', group: 'browser', name: 'Boards in a browser window', prefix: 'browser:', how: 'Boards you added, read at a human pace in a visible window; never signed in' },
   { key: 'web:', group: 'web', name: 'Open web search', prefix: 'web:', how: 'Search agent: ATS pages, Wellfound, career sites' },
   { key: 'manual', group: 'manual', name: 'Added by you', prefix: 'manual', how: '/quick-start or node os/cli.ts add' },
 ];
 
 const GROUP_ENABLED = (cfg: ReturnType<typeof loadSearch>, group: string) => ({
   ats: cfg.sources.ats, jobspy: cfg.sources.jobspy.enabled, remoteok: cfg.sources.remoteok, remotive: cfg.sources.remotive,
-  hackernews: cfg.sources.hackernews, startups: cfg.sources.startups?.enabled, firecrawl: cfg.sources.firecrawl?.enabled, firecrawlApi: cfg.sources.firecrawlApi?.enabled, rendered: cfg.sources.rendered?.enabled, gmail: cfg.sources.gmailAlerts.enabled, web: cfg.sources.webSearch.enabled, manual: true,
+  hackernews: cfg.sources.hackernews, startups: cfg.sources.startups?.enabled, firecrawl: cfg.sources.firecrawl?.enabled, firecrawlApi: cfg.sources.firecrawlApi?.enabled, rendered: cfg.sources.rendered?.enabled, browser: (cfg.sources.browser?.boards ?? []).some((b) => b.enabled), gmail: cfg.sources.gmailAlerts.enabled, web: cfg.sources.webSearch.enabled, manual: true,
   apis: cfg.sources.apis.jsearch || cfg.sources.apis.adzuna || cfg.sources.apis.jooble,
 } as Record<string, boolean>)[group];
 
@@ -192,6 +194,7 @@ export function sourcesReport() {
       web: { enabled: cfg.sources.webSearch.enabled },
       firecrawl: { enabled: Boolean(cfg.sources.firecrawl?.enabled), maxCalls: cfg.sources.firecrawl?.maxCalls ?? 0 },
       firecrawlApi: { enabled: Boolean(cfg.sources.firecrawlApi?.enabled), maxCalls: cfg.sources.firecrawlApi?.maxCalls ?? 0, key: Boolean(process.env.FIRECRAWL_API_KEY) },
+      browser: { boards: (cfg.sources.browser?.boards ?? []).map((b) => ({ ...b, ...boardState(b.key) })) },
       rendered: { enabled: Boolean(cfg.sources.rendered?.enabled), maxPages: cfg.sources.rendered?.maxPages ?? 0, companies: loadTargets().filter((t) => t.render && t.careersUrl).length },
       startups: { enabled: Boolean(cfg.sources.startups?.enabled), remoteOnly: Boolean(cfg.remote.only), country: cfg.sources.startups?.remoteCountry },
       apis: {
@@ -702,6 +705,12 @@ const routes: [string, RegExp, Handler][] = [
     weakSpots: weakSpots(),
   })],
   ['GET', /^\/api\/sources$/, () => sourcesReport()],
+  ['POST', /^\/api\/browser-boards$/, async (req) => {
+    const b = await readBody(req);
+    if (b.action === 'resume') { resumeBoard(String(b.key)); return { ok: true }; }
+    saveSearch((c) => { c.sources.browser = { boards: changeBoards(c.sources.browser?.boards ?? [], b) }; });
+    return { ok: true };
+  }],
   ['POST', /^\/api\/settings$/, async (req) => {
     const b = await readBody(req);
     const cfg = saveSearch((c) => {
@@ -728,7 +737,7 @@ const routes: [string, RegExp, Handler][] = [
     });
     return { automation: cfg.automation, sources: cfg.sources, alerts: cfg.alerts, fastlane: cfg.fastlane, inbox: cfg.inbox, calendar: cfg.calendar ?? { enabled: false }, desk: cfg.desk ?? { lan: false } };
   }],
-  ['POST', /^\/api\/run\/scout\/(ats|jobspy|apis|jsearch|adzuna|jooble|startups|firecrawl|firecrawlApi|rendered|remoteok|remotive|hackernews|gmail|web)$/, (_q, _r, m) => startPipeline('scout', [m[1], '--score'], `scout:${m[1]}`)],
+  ['POST', /^\/api\/run\/scout\/(ats|jobspy|apis|jsearch|adzuna|jooble|startups|firecrawl|firecrawlApi|rendered|browser|remoteok|remotive|hackernews|gmail|web)$/, (_q, _r, m) => startPipeline('scout', [m[1], '--score'], `scout:${m[1]}`)],
   ['GET', /^\/api\/config$/, () => ({ search: loadSearch(), lanUrl: lanUrl(), lan: { on: lanOn, wanted: Boolean(loadSearch().desk?.lan) }, profile: profile(), candidate: candidateState() })],
 ];
 

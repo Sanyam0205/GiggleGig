@@ -34,6 +34,9 @@ export interface FastlaneSteps {
 }
 export const FASTLANE_STEPS: FastlaneSteps = { search: true, triage: true, evaluate: false, tailor: false, applicationKit: false, emailApplication: false, rescreen: false };
 
+/** A board the user reads through the browser tier: its own search result URLs, at most `maxPages` of them a run. */
+export interface BrowserBoard { key: string; name: string; enabled: boolean; urls: string[]; maxPages?: number; minPauseSec?: number; maxPauseSec?: number; runsPerDay?: number }
+
 export interface SearchConfig {
   queries: string[];
   titleInclude: string[];
@@ -80,6 +83,8 @@ export interface SearchConfig {
     firecrawl?: { enabled: boolean; maxCalls: number; maxCompanies: number; platforms: string[] };
     /** Career pages that need a browser to render (target companies marked `render: true`). Honours robots.txt. */
     rendered?: { enabled: boolean; maxPages: number; perHostDelayMs: number };
+    /** Boards read in a visible browser window at a human pace (D31). Each board is off until the user switches it on. */
+    browser?: { boards: BrowserBoard[] };
     /** Firecrawl's search API with the user's own key (FIRECRAWL_API_KEY in .env). Sends role titles and locations only. */
     firecrawlApi?: { enabled: boolean; maxCalls: number };
     /** Startup and remote-first boards. `boards` picks which run; the rest say what to ask each one for. */

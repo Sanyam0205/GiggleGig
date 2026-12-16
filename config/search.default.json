@@ -135,6 +135,10 @@
       "maxPages": 15,
       "perHostDelayMs": 2000
     },
+    "browser": {
+      "_comment": "Boards read in a visible browser window, at a human pace, never signed in. Add a board and its search URLs on Profile → Sources; each is off until you switch it on, and runs only when you press Read now. The board's terms may forbid automated access: a block on your IP is your risk.",
+      "boards": []
+    },
     "firecrawlApi": {
       "_comment": "Firecrawl's search API with your own key (FIRECRAWL_API_KEY in .env). Only role titles and locations are sent. Each call uses Firecrawl credits.",
       "enabled": true,

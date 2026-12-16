@@ -4,6 +4,7 @@ import { useToast } from '../App';
 import { TailorMode } from '../parts/TailorMode';
 import { AlertsPanel } from '../parts/AlertsPanel';
 import { EnginePanel } from '../parts/EnginePanel';
+import { BrowserBoards } from '../parts/BrowserBoards';
 
 const GROUPS: { key: string; setting: string; run: string; title: string; note: (g: any) => string }[] = [
   { key: 'jobspy', setting: 'jobspy', run: 'jobspy', title: 'Job boards', note: (g) => g.python ? `Searches ${g.locations?.join(', ')} for your queries, last 48 h` : 'Needs Python 3.10+ with python-jobspy in .venv' },
@@ -121,6 +122,7 @@ export function Sources({ embedded = false }: { embedded?: boolean }) {
         );
       })}
 
+      <BrowserBoards boards={data.groups.browser?.boards ?? []} running={data.running.includes('scout:browser')} refresh={refresh} />
 
       {data.lastScout?.health && (
         <section className="source">
