@@ -128,6 +128,8 @@ export const api = {
     });
   },
   browserBoards: (b: object) => req<{ ok: boolean }>('/api/browser-boards', { method: 'POST', body: JSON.stringify(b) }),
+  setup: (fresh = false) => req<{ done: boolean; steps: { key: string; done: boolean; detail: string }[] }>(`/api/setup${fresh ? '?fresh=1' : ''}`),
+  guide: () => req<{ text: string; version: string | null }>('/api/guide'),
   scoutOne: (key: string) => req(`/api/run/scout/${key}`, { method: 'POST' }),
   queueItem: (id: number) => req<any>(`/api/queue/${id}`),
   editQueue: (id: number, edits: object) => req(`/api/queue/${id}/edit`, { method: 'POST', body: JSON.stringify({ edits }) }),

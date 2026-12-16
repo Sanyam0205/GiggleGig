@@ -8,6 +8,7 @@ import { Find } from './views/Find';
 import { Applications } from './views/Applications';
 import { Profile } from './views/Profile';
 import { Agents } from './views/Agents';
+import { Help } from './views/Help';
 import { JobSheet } from './views/JobSheet';
 import { SlipSheet } from './views/SlipSheet';
 import { getTheme, setTheme, type Theme } from './theme';
@@ -108,6 +109,7 @@ export function App() {
           ))}
           <span className="spacer" />
           <div className="rail-foot">
+            <a className="rail-btn" href="#/help" aria-current={route.view === 'help' ? 'page' : undefined}>Help</a>
             <button className="rail-btn" onClick={() => setDrawer(true)}>
               <span className={`live-dot${running ? ' on' : ''}`} />Agents{running ? ` · ${running} running` : ''}
             </button>
@@ -125,6 +127,7 @@ export function App() {
           {route.view === 'applications' && <Applications />}
           {route.view === 'profile' && <Profile tab={route.id} />}
           {route.view === 'agents' && <Agents runId={route.id ? Number(route.id) : undefined} />}
+          {route.view === 'help' && <Help />}
         </main>
       </div>
       {drawer && (

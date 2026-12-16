@@ -5,6 +5,7 @@ import { Slip } from '../parts/Slip';
 import { DispatchLog } from '../parts/DispatchLog';
 import { InProgress } from '../parts/InProgress';
 import { ClassifiedList } from '../parts/Classified';
+import { GettingStarted } from '../parts/GettingStarted';
 
 /** What needs you now: CVs waiting for sign-off, roles that are being worked on, the newest strong matches, what is due. */
 export function Today({ data }: { data: TodayData | null }) {
@@ -26,6 +27,7 @@ export function Today({ data }: { data: TodayData | null }) {
         <span className="sp" />
         <button className="btn frank" onClick={search}>Search now</button>
       </header>
+      <GettingStarted />
       <div className="today-grid">
         <div className="today-main">
           {(data.needsYou ?? []).length > 0 && (

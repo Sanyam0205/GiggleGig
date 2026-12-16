@@ -1,6 +1,6 @@
 // `npm run doctor`: is this machine ready to run the app? Platform checks first, then the engine's own doctor.
 // Read-only: it looks for programs and files, never at candidate data.
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { homedir } from 'node:os';
@@ -8,7 +8,7 @@ import { dirname, join } from 'node:path';
 import { ENGINE_DIR } from './engine/paths.ts';
 import { engineScript } from './engine/run.ts';
 import { DESK_DIR, findClaude, findPython } from './paths.ts';
-import { browserCandidates, gitBash, PLATFORM, type Platform } from './platform.ts';
+import { browserCandidates, gitBash, PLATFORM, type Platform, launcher } from './platform.ts';
 import { backendFor } from './schedule.ts';
 
 export interface Check { name: string; ok: boolean; required: boolean; detail: string }
@@ -62,6 +62,22 @@ function longPathsCheck(): Check {
   return { name: 'Windows long paths', ok, required: false, detail: ok ? 'enabled' : 'not enabled: Python packages and deep job folders can exceed 260 characters. Enable "LongPathsEnabled" (Windows settings → For developers, or Group Policy).' };
 }
 
+/** Reads `claude auth status --json`. Only the signed-in flag and method are kept, never the account's email or organisation. */
+export function signInFrom(stdout: string, env: NodeJS.ProcessEnv = process.env): Check {
+  let s: { loggedIn?: boolean; authMethod?: string } = {};
+  try { s = JSON.parse(stdout); } catch { /* an old Claude Code without `auth status`: reported below */ }
+  const ok = s.loggedIn === true || Boolean(env.ANTHROPIC_API_KEY);
+  const detail = s.loggedIn ? `signed in (${s.authMethod ?? 'account'})` : env.ANTHROPIC_API_KEY ? 'using ANTHROPIC_API_KEY'
+    : typeof s.loggedIn === 'boolean' ? 'not signed in: open a terminal, run `claude`, and sign in' : 'could not read the sign-in state: update Claude Code, run `claude`, and sign in';
+  return { name: 'Claude Code sign-in', ok, required: true, detail };
+}
+
+export function claudeSignIn(bin: string): Check {
+  const start = launcher(bin);
+  // Signed out may exit non-zero; the JSON on stdout still says so.
+  return signInFrom(spawnSync(start.file, [...start.prefix, 'auth', 'status', '--json'], { encoding: 'utf8', timeout: 15_000, windowsHide: true }).stdout ?? '');
+}
+
 export async function platformChecks(plat: Platform = PLATFORM): Promise<Check[]> {
   const claude = attempt(findClaude);
   const python = findPython();
@@ -70,6 +86,7 @@ export async function platformChecks(plat: Platform = PLATFORM): Promise<Check[]
     nodeCheck(),
     { name: 'SQLite (node:sqlite)', ok: sqlite, required: true, detail: sqlite ? 'built in' : 'missing from this Node build' },
     { name: 'Claude Code', ok: Boolean(claude), required: true, detail: claude ?? 'not found: install it and sign in, or set CLAUDE_BIN' },
+    ...(claude ? [claudeSignIn(claude)] : []),
     { name: 'Python 3.10+', ok: Boolean(python), required: false, detail: python ?? 'not found: JobSpy sources and PDF/DOCX resume uploads are skipped' },
     { name: 'Desk built', ok: existsSync(join(DESK_DIR, 'dist', 'index.html')), required: true, detail: existsSync(join(DESK_DIR, 'dist', 'index.html')) ? 'desk/dist' : 'run npm run desk:build' },
     { name: 'Engine', ok: existsSync(join(ENGINE_DIR, 'package.json')), required: true, detail: existsSync(join(ENGINE_DIR, 'package.json')) ? 'present' : 'missing: run npm run setup' },

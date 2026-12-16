@@ -1,5 +1,6 @@
 // The desk's API: JSON endpoints, a live SSE stream tailed from SQLite, and the built React app.
 import { modeArgs, readMode } from './modes.ts';
+import { claudeSignIn } from './doctor.ts';
 import { boardState, changeBoards, resumeBoard } from './sources/browser.ts';
 import { readStyle, saveStyle } from './style.ts';
 import { postingFlag, trustPosting } from './pipeline/posting-guard.ts';
@@ -20,7 +21,7 @@ import { jsearchUsage } from './sources/apis.ts';
 import { FASTLANE_STEPS, loadSearch, loadTargets, profileGaps, saveSearch } from './config.ts';
 import { fastlaneSteps } from './pipeline/fastlane.ts';
 import { countryCode, countryName } from './locale.ts';
-import { CONTEXT_DIR, DESK_DIR, OUTPUT_DIR, ROOT, findPython } from './paths.ts';
+import { CONTEXT_DIR, DESK_DIR, OUTPUT_DIR, ROOT, findClaude, findPython } from './paths.ts';
 import { acknowledgeGmail, addQueue, getJob, gmailAcknowledged, jobDir, pipelineCounts, STAGES, weakSpots } from './store.ts';
 import { importConnections, warmCounts, warmPaths } from './contacts.ts';
 import { logReferralAsk, referralKit } from './referral.ts';
@@ -143,6 +144,27 @@ const GROUP_ENABLED = (cfg: ReturnType<typeof loadSearch>, group: string) => ({
   hackernews: cfg.sources.hackernews, startups: cfg.sources.startups?.enabled, firecrawl: cfg.sources.firecrawl?.enabled, firecrawlApi: cfg.sources.firecrawlApi?.enabled, rendered: cfg.sources.rendered?.enabled, browser: (cfg.sources.browser?.boards ?? []).some((b) => b.enabled), gmail: cfg.sources.gmailAlerts.enabled, web: cfg.sources.webSearch.enabled, manual: true,
   apis: cfg.sources.apis.jsearch || cfg.sources.apis.adzuna || cfg.sources.apis.jooble,
 } as Record<string, boolean>)[group];
+
+// Spawning Claude Code to ask about its sign-in takes a second, so the answer is kept for five minutes.
+let signIn: { at: number; ok: boolean; detail: string } | null = null;
+/** The first-run list on Today: what must be true before the first search. */
+export function setupSteps(fresh = false) {
+  if (fresh || !signIn || Date.now() - signIn.at > 5 * 60_000) {
+    let bin: string | null = null;
+    try { bin = findClaude(); } catch { /* reported below */ }
+    const c = bin ? claudeSignIn(bin) : { ok: false, detail: 'Claude Code is not installed: install it from claude.com/claude-code, then run `claude` and sign in' };
+    signIn = { at: Date.now(), ok: c.ok, detail: c.detail };
+  }
+  const cand = candidateState();
+  const gaps = profileGaps(loadSearch()).filter((g) => g.key !== 'queries');
+  const steps = [
+    { key: 'claude', done: signIn.ok, detail: signIn.detail },
+    { key: 'resume', done: cand.state === 'ready', detail: cand.state === 'intake' ? 'building your profile' : cand.state === 'failed' ? `the last upload failed: ${cand.error ?? ''}` : cand.state === 'ready' ? 'profile ready' : 'no resume yet' },
+    { key: 'facts', done: cand.state === 'ready' && gaps.length === 0, detail: gaps.map((g) => g.key).join(', ') },
+    { key: 'search', done: Boolean(db.prepare(`SELECT 1 FROM runs WHERE agent = 'scout' LIMIT 1`).get()), detail: '' },
+  ];
+  return { steps, done: steps.every((s) => s.done) };
+}
 
 export function sourcesReport() {
   const cfg = loadSearch();
@@ -705,6 +727,8 @@ const routes: [string, RegExp, Handler][] = [
     weakSpots: weakSpots(),
   })],
   ['GET', /^\/api\/sources$/, () => sourcesReport()],
+  ['GET', /^\/api\/setup$/, (q) => setupSteps(new URL(q.url ?? '/', 'http://x').searchParams.has('fresh'))],
+  ['GET', /^\/api\/guide$/, () => ({ text: readIf(join(ROOT, 'GUIDE.md')) ?? 'The guide (GUIDE.md) is missing from this install.', version: JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8')).version ?? null })],
   ['POST', /^\/api\/browser-boards$/, async (req) => {
     const b = await readBody(req);
     if (b.action === 'resume') { resumeBoard(String(b.key)); return { ok: true }; }

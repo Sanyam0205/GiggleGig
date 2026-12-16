@@ -77,3 +77,19 @@ describe('routes', () => {
     expect((await call('/api/queue/999')).status).toBe(400);
   });
 });
+
+describe('first run', () => {
+  it('lists what is left before the first search, and serves the guide', async () => {
+    const before = process.env.CLAUDE_BIN;
+    process.env.CLAUDE_BIN = '/nonexistent/claude';
+    try {
+      const s = JSON.parse((await call('/api/setup?fresh=1')).body);
+      expect(s.steps.map((x: any) => x.key)).toEqual(['claude', 'resume', 'facts', 'search']);
+      expect(s.steps[0]).toMatchObject({ done: false });
+      expect(s.done).toBe(false);
+    } finally { if (before === undefined) delete process.env.CLAUDE_BIN; else process.env.CLAUDE_BIN = before; }
+    const g = JSON.parse((await call('/api/guide')).body);
+    expect(g.text).toMatch(/^# GiggleGig user guide/);
+    expect(g.text).toMatch(/It drafts; you decide and send/);
+  });
+});

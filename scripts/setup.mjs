@@ -76,6 +76,13 @@ say('Checking the agent CLI');
 const exe = isWindows ? 'claude.exe' : 'claude';
 const claude = process.env.CLAUDE_BIN || which('claude') || [join(process.env.USERPROFILE ?? process.env.HOME ?? '', '.local', 'bin', exe)].find((p) => existsSync(p));
 console.log(claude ? '  Claude Code: found' : '  ! Claude Code: NOT found. Install it (https://claude.com/claude-code) and sign in; the agents need it.');
+if (claude) {
+  // Only the signed-in flag is read, never the account details. Signed out may exit non-zero; stdout still says so.
+  const auth = quiet(claude, ['auth', 'status', '--json'], { shell: isWindows && /\.(cmd|bat)$/i.test(claude) });
+  let signedIn = null;
+  try { signedIn = JSON.parse(auth.stdout).loggedIn === true; } catch { /* older Claude Code */ }
+  console.log(signedIn || process.env.ANTHROPIC_API_KEY ? '  Claude Code: signed in' : '  ! Claude Code: not signed in. Run `claude` in a terminal and sign in before using the desk.');
+}
 if (isWindows) console.log(gitBash() ? '  Git for Windows: found' : '  ! Git for Windows: NOT found. The agents need its Git Bash; install it from https://git-scm.com/download/win.');
 
-console.log(`\n✓ Setup finished.\n\nNext:\n  npm run desk         # then open http://localhost:4321\n  On the Profile page, upload the candidate's resume. That builds the profile; then press Search on Review.\n`);
+console.log(`\n✓ Setup finished.\n\nNext:\n  npm run desk         # then open http://localhost:4321\n  Today shows a Getting started list; GUIDE.md explains each step.\n`);

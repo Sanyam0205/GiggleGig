@@ -46,7 +46,7 @@ Everything runs locally: a Node server, one SQLite file, and AI agents driven th
 |---|---|---|
 | **macOS or Windows** | The app itself | Schedule: `launchd` on macOS, Task Scheduler on Windows, none elsewhere. Native Windows has not been run yet. Native Windows also needs Git for Windows. |
 | **Node.js 23.6 or newer** | Runs the server and scripts | <https://nodejs.org> |
-| **git** | The workflow engine is a git submodule | |
+| **git** | Getting the code and updates; the tests list files through git | |
 | **[Claude Code](https://claude.com/claude-code)**, signed in | Runs the agents | Install it, then run `claude` once and sign in. A paid Claude plan is needed for real use. |
 | Python 3.10 or newer | Optional: LinkedIn, Indeed, Naukri, Glassdoor and Google Jobs scraping (JobSpy) | Without it, every other source still works. |
 | [Firecrawl](https://firecrawl.dev) account | Optional: crawls career pages and job platforms the other sources cannot read | The project's `.mcp.json` adds the Firecrawl MCP server. Approve it and sign in once: run `claude` in this folder, then `/mcp`. Calls use Firecrawl credits. |
@@ -64,7 +64,7 @@ Installing the Claude Code desktop app is a good start (it signs you in to the s
    - Still not found after installing? Put its full path in `.env` as `CLAUDE_BIN=/path/to/claude` (setup creates `.env`; the app also looks in `~/.local/bin` and the VS Code / Cursor extension folders).
 2. **Sign in once:** run `claude` in a terminal and follow the prompts. A paid Claude plan is needed for real use.
 3. **Install the other tools:** Node.js 23.6+ and git (and Git for Windows on Windows). Python 3.10+ is optional.
-4. **Get the code:** `git clone --recurse-submodules <this-repo-url> gigglegig`.
+4. **Get the code:** `git clone <this-repo-url> gigglegig`.
 5. **Open the `gigglegig` folder in Claude Code Desktop** (Code tab, choose the folder). This is optional, but it lets Claude run the steps below for you and lets you use the slash commands.
    You can paste: *"Set this project up: run `npm run setup`, then `npm run doctor`, and tell me anything that failed. Do not start the desk until I say so."*
 6. **Run setup and the desk** (Quick start below), then upload a resume on the **Profile** page.
@@ -78,14 +78,15 @@ so Claude Code picks them up automatically when it runs in this folder. Personal
 ## Quick start
 
 ```bash
-git clone --recurse-submodules <this-repo-url> gigglegig
+git clone <this-repo-url> gigglegig
 cd gigglegig
 npm run setup        # installs everything and builds the desk (a few minutes the first time)
 npm run desk         # starts the desk
 ```
 
-Open **<http://localhost:4321>**, go to **Profile**, and choose the candidate's resume (PDF, DOCX, TXT or Markdown, up to 5 MB).
-Intake takes about two minutes (PDFs and DOCX files are converted to text first). Then press **Search now** (Today, Find or Review).
+Open **<http://localhost:4321>**. **Today** shows a **Getting started** list until the first search: Claude Code signed in, your resume
+uploaded on **Profile** (PDF, DOCX, TXT or Markdown, up to 5 MB; intake takes about two minutes), the facts the resume does not say, then
+**Search everything now**. The user guide is [GUIDE.md](GUIDE.md), also under **Help** in the desk.
 
 
 ### What `npm run setup` does
@@ -347,5 +348,5 @@ The server runs TypeScript directly through Node, so there is no build step for 
 The owner's `CLAUDE.md`, `docs/`, design notes and `.claude/settings.json` are local-only and git-ignored, so you will not find them in a clone.
 
 ## Licence and credits
-This repository does not include a licence yet; add one before inviting contributions. The workflow engine in `engine/` is a separate open-source project
-(MIT), pulled in as a git submodule; its licence stays with it.
+This repository does not include a licence of its own yet; add one before inviting contributions. The engine in `core/` and some rules in `os/` and
+`playbook/` are adapted from MIT-licensed open-source projects; their licences are in [LICENSES](LICENSES).
