@@ -2,7 +2,7 @@
 // a restore, and a plain export of every application.
 import { execFileSync } from 'node:child_process';
 import { copyFileSync, existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { db } from './db.ts';
 import { DATA_DIR, DATA_ROOT, DB_PATH } from './paths.ts';
 import { tarBin } from './platform.ts';
@@ -12,9 +12,12 @@ const KEEP = 10;
 const PROFILE = ['engine-data', 'context', 'config/search.json'];
 
 /** The database (a consistent copy, safe while the desk runs) and the profile files, newest 10 kept. */
-export function backup(reason = 'manual') {
+export function backup(reason = 'manual', spare?: string) {
   mkdirSync(DIR, { recursive: true });
-  const tag = `${new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19)}-${reason.replace(/[^a-z0-9-]+/gi, '-')}`;
+  const stamp = `${new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19)}-${reason.replace(/[^a-z0-9-]+/gi, '-')}`;
+  // Two backups for the same reason within a second must not collide: VACUUM INTO refuses an existing file.
+  let tag = stamp;
+  for (let n = 2; existsSync(join(DIR, `jobs-${tag}.db`)); n++) tag = `${stamp}-${n}`;
   const dbFile = join(DIR, `jobs-${tag}.db`);
   db.exec(`VACUUM INTO '${dbFile.replace(/'/g, "''")}'`);
   const parts = PROFILE.filter((p) => existsSync(join(DATA_ROOT, p)));
@@ -22,7 +25,7 @@ export function backup(reason = 'manual') {
   if (profile) execFileSync(tarBin(), ['-czf', profile, ...parts], { cwd: DATA_ROOT, windowsHide: true });
   for (const prefix of ['jobs-', 'profile-']) {
     const all = readdirSync(DIR).filter((f) => f.startsWith(prefix)).sort();
-    for (const f of all.slice(0, Math.max(0, all.length - KEEP))) rmSync(join(DIR, f));
+    for (const f of all.slice(0, Math.max(0, all.length - KEEP))) if (resolve(DIR, f) !== spare) rmSync(join(DIR, f));
   }
   return { db: dbFile, profile };
 }
@@ -35,7 +38,8 @@ export function listBackups() {
 export function restoreBackup(name: string) {
   const file = existsSync(name) ? name : join(DIR, name);
   if (!existsSync(file)) throw new Error(`no backup ${name} (see: node os/cli.ts backup --list)`);
-  const safety = backup('before-restore');
+  // The file being restored may be the oldest one kept: the safety backup must not prune it.
+  const safety = backup('before-restore', resolve(file));
   if (file.endsWith('.tgz')) {
     execFileSync(tarBin(), ['-xzf', file], { cwd: DATA_ROOT, windowsHide: true });
     return { restored: file, kind: 'profile', safety };

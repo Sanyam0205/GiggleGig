@@ -76,7 +76,8 @@ Return each with its calendar event id, company, round type, start time, and int
     // A calendar event never pulls in a role nobody has applied to, or reopens a closed one.
     const job = active.find((j) => normCompany(j.company) === normCompany(i.company));
     upsert.run(job?.id ?? null, i.round, i.start, i.calendarId);
-    if (job && job.status !== 'interviewing') { setJobStatus(job.id, 'interviewing', `on calendar: ${i.round}`); job.status = 'interviewing'; }
+    // An offer never goes back a stage.
+    if (job && job.status !== 'interviewing' && job.status !== 'offer') { setJobStatus(job.id, 'interviewing', `on calendar: ${i.round}`); job.status = 'interviewing'; }
     added++;
   }
 

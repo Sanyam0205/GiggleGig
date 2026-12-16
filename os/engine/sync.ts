@@ -39,6 +39,8 @@ export function readTracker(): TrackerRow[] {
   }).filter((r) => r.num);
 }
 
+const warned = new Set<string>();
+
 /** Pull tracker state into the desk: new reports, status moves made in Claude Code or by engine modes. */
 export function syncFromTracker() {
   let updated = 0;
@@ -61,6 +63,12 @@ export function syncFromTracker() {
       job = db.prepare('SELECT id, status, engine_status FROM jobs WHERE id = ?').get(id);
     }
     if (!job) continue;
+    if (!(CANONICAL as readonly string[]).includes(row.status)) {
+      // The desk syncs every 30 seconds: say it once per row and state.
+      const seen = `${row.num}:${row.status}`;
+      if (!warned.has(seen)) { warned.add(seen); console.warn(`Tracker row ${row.num}: "${row.status}" is not a tracker state; ignored.`); }
+      continue;
+    }
     if (job.engine_status !== row.status) {
       const stage = FROM_ENGINE[row.status];
       db.prepare(`UPDATE jobs SET engine_status = ?, status = COALESCE(?, status), updated_at = datetime('now') WHERE id = ?`)

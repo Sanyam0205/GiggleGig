@@ -55,6 +55,9 @@ function cleanBrand(value: unknown) {
     .replace(/GiggleGig/gi, 'GiggleGig').replace(/Placement Desk/gi, 'GiggleGig');
 }
 
+/** A malformed escape in a file path becomes '', which names no file. */
+const decodePath = (s: string) => { try { return decodeURIComponent(s); } catch { return ''; } };
+
 const json = (res: ServerResponse, body: unknown, status = 200) => {
   res.writeHead(status, { 'content-type': 'application/json' });
   res.end(cleanBrand(body));
@@ -748,7 +751,9 @@ export function serve(port = 4321, lan = false) {
   setInterval(() => { try { syncFromTracker(); } catch { /* ignore */ } }, 30_000);
   const dist = join(DESK_DIR, 'dist');
 
-  createServer(async (req, res) => {
+  return createServer(async (req, res) => {
+    // A throw here, outside the route handlers, would end the process: check before parsing.
+    if (!URL.canParse(req.url ?? '/', 'http://desk')) { res.writeHead(400); return res.end(); }
     const url = new URL(req.url ?? '/', 'http://desk');
     // The Host header must name this server: a page that points its own domain at 127.0.0.1 is turned away here.
     if (!hostAllowed(req.headers.host, port, lanOn ? lanAddresses() : [])) {
@@ -761,7 +766,7 @@ export function serve(port = 4321, lan = false) {
     }
     // Localhost needs no token, so any web page could otherwise POST here from the browser (and wipe the workspace).
     if (req.method === 'POST' && req.headers.origin) {
-      const from = new URL(req.headers.origin).host;
+      const from = URL.canParse(req.headers.origin) ? new URL(req.headers.origin).host : null; // "null" for sandboxed pages
       if (from !== req.headers.host && from !== 'localhost:5173') {
         res.writeHead(403, { 'content-type': 'text/plain' });
         return res.end('Cross-site request refused.');
@@ -781,7 +786,7 @@ export function serve(port = 4321, lan = false) {
 
     // Read-only access to the engine's CVs, reports and JD captures.
     if (url.pathname.startsWith('/files/engine/')) {
-      const rel = decodeURIComponent(url.pathname.slice('/files/engine/'.length));
+      const rel = decodePath(url.pathname.slice('/files/engine/'.length));
       const path = resolve(ENGINE_DATA, rel);
       const okDir = ['output', 'reports', 'jds', 'interview-prep'].some((d) => insideDir(path, join(ENGINE_DATA, d)));
       if (!okDir || !existsSync(path) || statSync(path).isDirectory()) return json(res, { error: 'not found' }, 404);
@@ -790,7 +795,7 @@ export function serve(port = 4321, lan = false) {
 
     // Read-only access to generated artifacts (resume PDFs, prep docs).
     if (url.pathname.startsWith('/files/')) {
-      const path = resolve(OUTPUT_DIR, decodeURIComponent(url.pathname.slice('/files/'.length)));
+      const path = resolve(OUTPUT_DIR, decodePath(url.pathname.slice('/files/'.length)));
       if (!insideDir(path, OUTPUT_DIR) || !existsSync(path) || statSync(path).isDirectory()) return json(res, { error: 'not found' }, 404);
       return serveFile(res, path);
     }

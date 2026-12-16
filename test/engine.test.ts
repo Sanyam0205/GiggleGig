@@ -136,7 +136,7 @@ describe('tracker mirror', () => {
     const adopted = db.prepare(`SELECT report_num, status, engine_status, fit_score FROM jobs WHERE report_num IN ('301','305') ORDER BY report_num`).all();
     expect(adopted).toEqual([
       { report_num: '301', status: 'interviewing', engine_status: 'Interview', fit_score: 84 },
-      { report_num: '305', status: 'shortlisted', engine_status: 'Pending review', fit_score: 84 },
+      { report_num: '305', status: 'shortlisted', engine_status: 'Evaluated', fit_score: 84 },
     ]);
     expect(db.prepare(`SELECT COUNT(*) n FROM jobs WHERE report_num = '302'`).get()).toEqual({ n: 0 });
   });
