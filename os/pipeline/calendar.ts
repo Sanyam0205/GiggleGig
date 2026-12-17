@@ -31,7 +31,8 @@ const SCHEMA = {
   required: ['interviews'],
 };
 
-const ACTIVE = ['awaiting-approval', 'approved', 'applied', 'referral-pending', 'referred', 'interviewing', 'offer'];
+/** Roles an invite may move to interviewing: the user marked them applied, or was referred in. Never one still being prepared (G-60). */
+const ACTIVE = ['applied', 'referred', 'interviewing', 'offer'];
 
 /** The newest prep file the skill wrote after `since`, relative to the /files route. */
 function prepWritten(since: number) {
@@ -70,7 +71,7 @@ Return each with its calendar event id, company, round type, start time, and int
   if (!r.ok) { run.finish('calendar scan failed', r.error); return { found: 0 }; }
 
   const upsert = db.prepare(`INSERT INTO interviews (job_id, round, scheduled_at, calendar_id) VALUES (?, ?, ?, ?)
-    ON CONFLICT(calendar_id) DO UPDATE SET scheduled_at = excluded.scheduled_at, round = excluded.round`);
+    ON CONFLICT(calendar_id) DO UPDATE SET scheduled_at = excluded.scheduled_at, round = excluded.round, job_id = COALESCE(interviews.job_id, excluded.job_id)`);
   let added = 0;
   for (const i of r.data?.interviews ?? []) {
     // A calendar event never pulls in a role nobody has applied to, or reopens a closed one.

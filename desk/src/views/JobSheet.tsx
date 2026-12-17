@@ -10,7 +10,7 @@ import { ResumeFrame } from '../parts/ResumeFrame';
 import { Markdown } from '../parts/Markdown';
 import { Eligibility } from '../parts/Notice';
 import { laneOf } from '../parts/lanes';
-import { placeOf } from '../parts/Classified';
+import { placeOf, RoleWarnings } from '../parts/Classified';
 import { platformName } from '../parts/platform';
 import { agentName } from '../parts/DispatchLog';
 
@@ -73,6 +73,7 @@ export function JobSheet({ id, back }: { id: string; back: string }) {
         </div>
 
         <Gates job={job} />
+        <RoleWarnings deadline={job.deadline} appliedHere={job.appliedHere} />
 
         {!eng && job.status !== 'evaluating' && (
           <section className="tailor-box">
@@ -134,6 +135,10 @@ export function JobSheet({ id, back }: { id: string; back: string }) {
             {fit.hardConstraintFailed && <p className="notice" style={{ marginTop: 8 }}>Hard constraint: {fit.hardConstraintFailed}</p>}
             {fit.redFlags?.length > 0 && <p className="muted" style={{ marginTop: 8, fontSize: 13 }}>Red flags: {fit.redFlags.join(' · ')}</p>}
           </section>
+        )}
+
+        {['interviewing', 'offer'].includes(job.status) && (
+          <ModePanel mode="interview-redflag" jobId={id} title="Check for red flags" blurb="Looks at how they interviewed you for signs the job may be trouble: vague scope, interviewers who contradict each other, questions they should not ask." inputLabel="Paste what the interviewer said or asked, or your notes from the round" />
         )}
 
         <Referral jobId={id} company={job.company} />

@@ -18,6 +18,7 @@ export interface MatchRow extends JobRow {
   archetype?: string | null; report_num?: string | null; engine_status?: string | null;
   triage?: { verdict: string; score: number; reason: string; evalFailed?: number; blocked?: string } | null;
   jd_status?: string | null; jd_source?: string | null;
+  deadline?: string | null; appliedHere?: { id: string; title: string; status: string }[];
   advertisedComp?: string | null; hardStops?: string[]; nextAction?: string | null;
   evidence?: string | null;
   dimensions?: Record<string, number> | null;
@@ -67,6 +68,7 @@ export interface Today {
   newMatches: (JobRow & { first_seen: string })[];
   recent: MatchRow[];
   stages: { status: string; n: number }[];
+  quiet?: { id: string; company: string; title: string; status: string; last: string }[];
   running: { id: number; agent: string; job_id: string | null; started_at: string }[];
   needsYou?: { id: number; agent: string; job_id: string | null; needs: string; ended_at: string }[];
   lastBriefing: { started_at: string; ended_at: string | null; status: string; summary: string } | null;

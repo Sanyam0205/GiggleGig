@@ -17,6 +17,31 @@ export function postedAge(j: { posted_at?: string | null; first_seen: string }):
   return { days, label, estimated: !j.posted_at };
 }
 
+/** "Closes in 3d" when the posting's stated deadline is within a week, "Deadline passed" once it is gone, else nothing. */
+export function deadlineLabel(deadline?: string | null): string | null {
+  if (!deadline) return null;
+  const today = new Date(); today.setHours(0, 0, 0, 0);
+  const [y, m, d] = deadline.split('-').map(Number);
+  const days = Math.round((new Date(y, m - 1, d).getTime() - today.getTime()) / 86_400_000);
+  if (days < 0) return 'Deadline passed';
+  if (days > 7) return null;
+  return days === 0 ? 'Closes today' : days === 1 ? 'Closes tomorrow' : `Closes in ${days}d`;
+}
+
+/** The same two warnings spelled out, for a role that is open on screen. */
+export function RoleWarnings({ deadline, appliedHere }: { deadline?: string | null; appliedHere?: MatchRow['appliedHere'] }) {
+  const due = deadlineLabel(deadline);
+  return <>
+    {due && <p className="notice small" style={{ marginTop: 8 }}><b>{due}.</b> The posting gives {deadline} as the last date to apply.</p>}
+    {Boolean(appliedHere?.length) && (
+      <p className="notice small" style={{ marginTop: 8 }}>
+        <b>You have applied to this company before:</b>{' '}
+        {appliedHere!.map((o, i) => <span key={o.id}>{i > 0 && ', '}<a href={`#/applications/job/${o.id}`}>{o.title}</a> ({o.status.replace(/-/g, ' ')})</span>)}
+      </p>
+    )}
+  </>;
+}
+
 const CLOSED = ['skipped', 'rejected', 'withdrawn'];
 const BUSY: Record<string, string> = {
   evaluating: 'Evaluating', tailoring: 'Tailoring', 'awaiting-approval': 'CV ready', approved: 'Approved', applied: 'Applied',
@@ -104,6 +129,8 @@ export function Classified({ j, selected, onOpen, picked, onPick }: {
   const sources = [...new Set<string>(JSON.parse(j.sources || '[]').map(platformName))];
   const jd = (j as any).jd_status as string | undefined;
   const age = postedAge(j);
+  const due = deadlineLabel(j.deadline);
+  const applied = Boolean(j.appliedHere?.length);
   return (
     <div
       role="option"
@@ -127,8 +154,10 @@ export function Classified({ j, selected, onOpen, picked, onPick }: {
         <span>{[where || 'Location not stated', pay].filter(Boolean).join(' · ')} · <span className={`age${age.days <= 3 ? ' fresh' : age.days > 14 ? ' old' : ''}`} title={age.estimated ? 'The board gave no date: counted from when this app first saw it' : 'Posted'}>{age.estimated ? 'seen ' : 'posted '}{age.label}</span></span>
         {fit != null && <span className="fit">{fit.toFixed(1)}<small>{j.report_num ? 'of 5' : 'review'}</small></span>}
       </div>
-      {(BUSY[j.status] || j.decision || (jd && jd !== 'full') || CLOSED.includes(j.status)) && (
+      {(BUSY[j.status] || j.decision || due || applied || (jd && jd !== 'full') || CLOSED.includes(j.status)) && (
         <div className="flags">
+          {due && <span className="tag red" title={`Last date to apply: ${j.deadline}`}>{due}</span>}
+          {applied && <span className="tag ink" title={j.appliedHere!.map((o) => `${o.title} (${o.status})`).join('; ')}>Applied here before</span>}
           {BUSY[j.status] && <span className="tag violet">{BUSY[j.status]}</span>}
           {j.decision && <span className={`tag ${j.decision === 'Apply' ? 'red' : 'ink'}`}>{j.decision}</span>}
           {jd && jd !== 'full' && <span className="jd-flag">JD {jd === 'missing' ? 'not found' : 'incomplete'}</span>}

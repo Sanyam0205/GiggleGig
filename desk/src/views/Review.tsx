@@ -3,7 +3,7 @@ import { api, ago, useLive, useStream, type MatchRow } from '../api';
 import { useToast } from '../App';
 import { Referral } from '../parts/Referral';
 import { MOVES } from './JobSheet';
-import { Classified, JdText, postedAge, fitOf, isRemote, payOf, placeOf, quickChecks, weightOf, yearsAsked, yearsLabel } from '../parts/Classified';
+import { Classified, JdText, RoleWarnings, postedAge, fitOf, isRemote, payOf, placeOf, quickChecks, weightOf, yearsAsked, yearsLabel } from '../parts/Classified';
 import { Eligibility } from '../parts/Notice';
 import { Gates } from '../parts/Gates';
 import { Icon } from '../parts/Icon';
@@ -175,6 +175,7 @@ function Reader({ j, onTailor, onEvaluate, onSkip, onRescreen, onMove }: {
       </div>
       {engineChecks ? <Eligibility j={j} /> : full && <Eligibility j={{ eligibility: quickChecks(j, full.description, { floor: pref.minAnnualSalary, currency: pref.currency, experience: pref.experience, country: pref.country, locations: cfg?.search?.locations }), dimensions: null } as any} />}
       {full && <Gates job={full} />}
+      <RoleWarnings deadline={full?.deadline ?? j.deadline} appliedHere={full?.appliedHere ?? j.appliedHere} />
       <h3>Why it is here</h3>
       <p className="proof">{summary?.top_strengths?.[0] ?? j.triage?.reason ?? j.rationale ?? 'Not reviewed yet.'}</p>
       {summary?.hard_stops?.length > 0 && <p className="notice small" style={{ marginTop: 6 }}><b>Hard stop:</b> {summary.hard_stops[0]}</p>}

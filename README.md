@@ -147,7 +147,8 @@ The **Agents** button in the rail opens the agent register from anywhere: every 
    below your floor are dropped before any AI is used. A role whose description could not be read never passes the quick review; it is
    marked "JD incomplete" and **Fetch it and review again** retries it.
 2. **Pick.** On **Review**, read the boxes and the full read beside them. Keys: `j`/`k` move, `t` tailor, `e` evaluate, `s` skip,
-   `o` open the posting, `x` pick for a batch. **Change status…** moves a role (for example to applied); **Open full sheet** shows its report, CV, kit, cover letter and history.
+   `o` open the posting, `x` pick for a batch. Roles are marked when the posting's deadline is within a week or when you have
+   already applied to that company. **Change status…** moves a role (for example to applied); **Open full sheet** shows its report, CV, kit, cover letter and history.
 3. **Evaluate.** **Evaluate** writes a full report: requirement-by-requirement match, pay, red flags and a verdict (about 3 minutes).
 4. **Tailor.** **Tailor CV** writes a one-page CV from your resume, fact-checked against it. Three reviewer agents (an ATS parser,
    a recruiter's 6-second scan, a hiring manager) read it, and one automatic revision fixes what they flag. You get a PDF and a Word copy.

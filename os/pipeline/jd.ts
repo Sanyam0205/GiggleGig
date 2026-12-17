@@ -45,7 +45,7 @@ function wellfoundJd(html: string, id: string): string | null {
 /** LinkedIn leaves a closed posting up and says so on the page. UNVERIFIED: matched on that wording, not on a live closed page. */
 export const isLinkedInClosed = (html: string) => /no longer accepting applications/i.test(html);
 
-type Row = { id: string; url?: string | null; apply_url?: string | null; status?: string; posted_at?: string | null };
+type Row = { id: string; url?: string | null; apply_url?: string | null; status?: string; posted_at?: string | null; description?: string | null };
 
 const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
 const DAY_MS = 86_400_000;
@@ -58,7 +58,7 @@ const DAY_MS = 86_400_000;
 export function statedPosted(html: string, now = Date.now()): string | null {
   const iso = (t: number) => (Number.isFinite(t) && t <= now + DAY_MS ? new Date(t).toISOString().slice(0, 10) : null);
   const ld = /"datePosted"\s*:\s*"([^"]+)"/.exec(html)?.[1];
-  if (ld && iso(Date.parse(ld))) return iso(Date.parse(ld));
+  if (ld && iso(ldDate(ld))) return iso(ldDate(ld));
   const text = htmlToText(html.replace(/<(script|style)\b[\s\S]*?<\/\1>/gi, ' ')).replace(/\s+/g, ' ');
   for (const m of text.matchAll(/\b(?:date posted|(?:re)?posted(?:\s+on|\s+date)?)\s*:?\s*(?:\|\s*)?(?=([^|]{1,40}))/gi)) {
     const d = readDate(m[1].trim().toLowerCase(), now);
@@ -67,18 +67,56 @@ export function statedPosted(html: string, now = Date.now()): string | null {
   return null;
 }
 
-/** "3 months ago", "2025-10-28", "10/28/2025", "Oct 28, 2025", "28 October 2025" at the start of `s` → epoch ms. */
-function readDate(s: string, now: number): number | null {
+/**
+ * The application deadline a posting states: its schema.org `validThrough`, else "Apply by Dec 20", "Applications close 20 December 2026",
+ * "Application deadline: 2026-12-20" and similar in its text. A numeric date that reads both ways takes the earlier one, so the warning
+ * is never late. Returns YYYY-MM-DD, or null.
+ */
+export function statedDeadline(html: string, now = Date.now()): string | null {
+  const iso = (t: number) => (Number.isFinite(t) && Math.abs(t - now) < 400 * DAY_MS ? new Date(t).toISOString().slice(0, 10) : null);
+  const ld = /"validThrough"\s*:\s*"([^"]+)"/.exec(html)?.[1];
+  if (ld && iso(ldDate(ld))) return iso(ldDate(ld));
+  const text = htmlToText(html.replace(/<(script|style)\b[\s\S]*?<\/\1>/gi, ' ')).replace(/\s+/g, ' ');
+  for (const m of text.matchAll(/\b(?:apply (?:by|before)|applications? (?:closes?|closing|deadline|due)(?: on| by)?|deadline (?:to apply|for applications?)|closing date|last date to apply)\s*(?:is|on)?\s*:?\s*(?:\|\s*)?(?=([^|]{1,40}))/gi)) {
+    const d = readDate(m[1].trim().toLowerCase().replace(/^(mon|tues?|wed(nes)?|thu(rs)?|fri|sat(ur)?|sun)(day)?,?\s+/, ''), now, true);
+    if (d && iso(d)) return iso(d);
+  }
+  return null;
+}
+
+/** A schema.org date as written: "2026-12-21T00:00" is the 21st whatever this computer's timezone. */
+const ldDate = (v: string) => Date.parse(/^\d{4}-\d{2}-\d{2}/.exec(v)?.[0] ?? v);
+
+function noteDeadline(id: string, text?: string | null) {
+  const d = text && statedDeadline(text);
+  if (d) db.prepare('UPDATE jobs SET deadline = ? WHERE id = ?').run(d, id);
+}
+
+/** A month and day with no year ("Dec 20"): this year, or next when that date is long past. */
+function yearless(month: number, day: number, now: number) {
+  const y = new Date(now).getUTCFullYear();
+  const t = Date.UTC(y, month, day);
+  return t < now - 180 * DAY_MS ? Date.UTC(y + 1, month, day) : t;
+}
+
+/**
+ * "3 months ago", "2025-10-28", "10/28/2025", "Oct 28, 2025", "28 October 2025" at the start of `s` → epoch ms.
+ * `ahead` reads a deadline: future dates count, the earlier reading of an ambiguous date wins, and the year may be left out.
+ */
+function readDate(s: string, now: number, ahead = false): number | null {
   let r: RegExpExecArray | null;
   if ((r = /^(\d+)\+?\s*(day|week|month|year)s?\s+ago/.exec(s))) return now - Number(r[1]) * { day: 1, week: 7, month: 30, year: 365 }[r[2] as 'day'] * DAY_MS;
   if ((r = /^(\d{4})-(\d{1,2})-(\d{1,2})/.exec(s))) return Date.UTC(+r[1], +r[2] - 1, +r[3]);
   if ((r = /^(\d{1,2})[/.-](\d{1,2})[/.-](\d{2,4})/.exec(s))) {
     const y = +r[3] < 100 ? 2000 + +r[3] : +r[3];
-    const read = [[+r[1], +r[2]], [+r[2], +r[1]]].filter(([mo, d]) => mo >= 1 && mo <= 12 && d >= 1 && d <= 31).map(([mo, d]) => Date.UTC(y, mo - 1, d)).filter((t) => t <= now + DAY_MS);
-    return read.length ? Math.max(...read) : null;
+    const read = [[+r[1], +r[2]], [+r[2], +r[1]]].filter(([mo, d]) => mo >= 1 && mo <= 12 && d >= 1 && d <= 31).map(([mo, d]) => Date.UTC(y, mo - 1, d))
+      .filter((t) => (ahead ? t >= now - DAY_MS : t <= now + DAY_MS));
+    return read.length ? (ahead ? Math.min : Math.max)(...read) : null;
   }
   if ((r = /^([a-z]{3})[a-z]*\.?\s+(\d{1,2})(?:st|nd|rd|th)?,?\s+(\d{4})/.exec(s)) && MONTHS.includes(r[1])) return Date.UTC(+r[3], MONTHS.indexOf(r[1]), +r[2]);
   if ((r = /^(\d{1,2})(?:st|nd|rd|th)?\s+([a-z]{3})[a-z]*\.?,?\s+(\d{4})/.exec(s)) && MONTHS.includes(r[2])) return Date.UTC(+r[3], MONTHS.indexOf(r[2]), +r[1]);
+  if (ahead && (r = /^([a-z]{3})[a-z]*\.?\s+(\d{1,2})(?:st|nd|rd|th)?\b/.exec(s)) && MONTHS.includes(r[1])) return yearless(MONTHS.indexOf(r[1]), +r[2], now);
+  if (ahead && (r = /^(\d{1,2})(?:st|nd|rd|th)?\s+([a-z]{3})/.exec(s)) && MONTHS.includes(r[2])) return yearless(MONTHS.indexOf(r[2]), +r[1], now);
   return null;
 }
 
@@ -94,7 +132,8 @@ export async function retireOldPages(rows: Row[], log: (s: string) => void, fetc
   const cfg = loadSearch();
   const shut = new Set<string>();
   const todo = rows.filter((r) => !r.status || AGE_CHECKED.includes(r.status));
-  if (!(cfg.maxAgeDays > 0) || !todo.length) return shut;
+  if (!todo.length) return shut;
+  for (const r of todo) noteDeadline(r.id, r.description);
   const cutoff = Date.now() - cfg.maxAgeDays * DAY_MS;
   const redate = db.prepare('UPDATE jobs SET posted_at = ? WHERE id = ? AND (posted_at IS NULL OR posted_at > ?)');
   let read = 0;
@@ -102,11 +141,12 @@ export async function retireOldPages(rows: Row[], log: (s: string) => void, fetc
     for (const url of [...new Set([r.apply_url, r.url])].filter((u): u is string => Boolean(u && /^https?:\/\//.test(u) && !/^https?:\/\/([^/?#]*\.)?linkedin\.com([/:?#]|$)/i.test(u)))) {
       try {
         const page = await fetchPage(url);
+        noteDeadline(r.id, page.text);
         const posted = page.text && statedPosted(page.text);
         if (!posted) continue;
         read++;
         redate.run(posted, r.id, posted);
-        if (Date.parse(posted) < cutoff) {
+        if (cfg.maxAgeDays > 0 && Date.parse(posted) < cutoff) {
           shut.add(r.id);
           setJobStatus(r.id, 'skipped', `posting stale: the posting page says posted ${posted}, over ${cfg.maxAgeDays} days ago`);
         }
@@ -175,7 +215,7 @@ export async function closeExpired(rows: Row[], log: (s: string) => void): Promi
 
 /** The ids still open after a check: run before work the user asked for (Evaluate, Tailor, Approve) on named roles. */
 export async function stillOpen(ids: string[], log: (s: string) => void): Promise<string[]> {
-  const rows = ids.length ? db.prepare(`SELECT id, url, apply_url, status FROM jobs WHERE id IN (${ids.map(() => '?').join(',')}) AND status IN (${LIVE_CHECKED.map(() => '?').join(',')})`).all(...ids, ...LIVE_CHECKED) as Row[] : [];
+  const rows = ids.length ? db.prepare(`SELECT id, url, apply_url, status, description FROM jobs WHERE id IN (${ids.map(() => '?').join(',')}) AND status IN (${LIVE_CHECKED.map(() => '?').join(',')})`).all(...ids, ...LIVE_CHECKED) as Row[] : [];
   const shut = await closeExpired(rows, log);
   for (const id of await retireOldPages(rows.filter((r) => !shut.has(r.id)), log)) shut.add(id);
   return ids.filter((id) => !shut.has(id));
@@ -183,7 +223,7 @@ export async function stillOpen(ids: string[], log: (s: string) => void): Promis
 
 /** Re-check every open, not-yet-applied role. Run by the briefing and by `node os/cli.ts closed`. */
 export async function sweepClosed(log: (s: string) => void = console.log) {
-  const rows = db.prepare(`SELECT id, url, apply_url, status FROM jobs WHERE status IN (${LIVE_CHECKED.map(() => '?').join(',')})`).all(...LIVE_CHECKED) as Row[];
+  const rows = db.prepare(`SELECT id, url, apply_url, status, description FROM jobs WHERE status IN (${LIVE_CHECKED.map(() => '?').join(',')})`).all(...LIVE_CHECKED) as Row[];
   const shut = await closeExpired(rows, log);
   for (const id of await retireOldPages(rows.filter((r) => !shut.has(r.id)), log)) shut.add(id);
   return { checked: rows.length, closed: shut.size };
@@ -280,9 +320,35 @@ ${batch.map((j) => `${j.id}: ${j.apply_url ?? j.url}`).join('\n')}`,
     }
     log(r.ok ? `Firecrawl read ${r.data?.jds?.filter((x) => x.text).length ?? 0}/${batch.length} job pages` : `Firecrawl JD read failed: ${r.error}`);
   }
-  for (const j of left) if ((j.description?.length ?? 0) < FULL_JD) mark.run((j.description?.length ?? 0) >= 200 ? 'partial' : 'missing', 'not found', j.id);
+  const tried = db.prepare(`UPDATE jobs SET jd_tries = COALESCE(jd_tries, 0) + 1, jd_tried_at = datetime('now') WHERE id = ?`);
+  for (const j of left) if ((j.description?.length ?? 0) < FULL_JD) {
+    mark.run((j.description?.length ?? 0) >= 200 ? 'partial' : 'missing', 'not found', j.id);
+    tried.run(j.id);
+  }
 
   const full = need.filter((j) => (j.description?.length ?? 0) >= FULL_JD).length;
   log(`Full job descriptions: ${full}/${need.length} found${gone ? ` · ${gone} postings already closed` : ''}`);
   return { full, missing: need.length - full - gone, gone };
+}
+
+const JD_TRIES = 3;
+
+/**
+ * Roles reviewed without a readable description get it fetched again: 3 tries in all, 48 hours apart (G-65). One that loads in
+ * full goes back into the queue for a proper review, including one the thin first review had skipped. Returns how many loaded.
+ */
+export async function retryUnread(log: (s: string) => void, limit = 20): Promise<number> {
+  const ids = (db.prepare(`SELECT j.id FROM jobs j WHERE j.report_num IS NULL AND j.triage IS NOT NULL AND j.jd_status IN ('partial', 'missing')
+      AND COALESCE(j.jd_tries, 0) < ${JD_TRIES} AND (j.jd_tried_at IS NULL OR j.jd_tried_at < datetime('now', '-48 hours'))
+      AND (j.status = 'sourced' OR (j.status = 'skipped' AND (SELECT note FROM job_history h WHERE h.job_id = j.id ORDER BY h.id DESC LIMIT 1) LIKE 'triage %'))
+    ORDER BY j.jd_tried_at LIMIT ?`).all(limit) as { id: string }[]).map((r) => r.id);
+  if (!ids.length) return 0;
+  log(`Retrying ${ids.length} job description(s) that could not be read before`);
+  await fillJds(log, ids);
+  const loaded = db.prepare(`SELECT id, status FROM jobs WHERE jd_status = 'full' AND id IN (${ids.map(() => '?').join(',')})`).all(...ids) as { id: string; status: string }[];
+  for (const j of loaded) {
+    db.prepare('UPDATE jobs SET triage = NULL WHERE id = ?').run(j.id);
+    if (j.status === 'skipped') setJobStatus(j.id, 'sourced', 'job description loaded on a retry; reviewing again');
+  }
+  return loaded.length;
 }

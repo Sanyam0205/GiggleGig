@@ -22,7 +22,7 @@ import { FASTLANE_STEPS, loadSearch, loadTargets, profileGaps, saveSearch } from
 import { fastlaneSteps } from './pipeline/fastlane.ts';
 import { countryCode, countryName } from './locale.ts';
 import { CONTEXT_DIR, DESK_DIR, OUTPUT_DIR, ROOT, findClaude, findPython } from './paths.ts';
-import { acknowledgeGmail, addQueue, getJob, gmailAcknowledged, jobDir, pipelineCounts, STAGES, weakSpots } from './store.ts';
+import { acknowledgeGmail, addQueue, getJob, gmailAcknowledged, jobDir, pipelineCounts, STAGES, weakSpots, followupsLeft } from './store.ts';
 import { importConnections, warmCounts, warmPaths } from './contacts.ts';
 import { logReferralAsk, referralKit } from './referral.ts';
 import { normCompany } from './pipeline/ingest.ts';
@@ -349,7 +349,8 @@ export function decide(id: number, action: string, edits?: unknown) {
     if (item.contact_id) db.prepare(`UPDATE contacts SET relationship = CASE relationship WHEN 'cold' THEN 'requested' ELSE relationship END,
       last_contact_at = datetime('now') WHERE id = ?`).run(item.contact_id);
     // Referral sequences: schedule the next steps relative to now.
-    for (const step of item.body.sequence?.next ?? []) {
+    const steps = item.body.sequence?.next ?? [];
+    for (const step of item.job_id ? steps.slice(0, followupsLeft(item.job_id)) : steps) {
       const due = new Date(Date.now() + step.afterDays * 86_400_000).toISOString().replace('T', ' ').slice(0, 19);
       addQueue('followup', item.job_id, `Follow-up · ${item.title}`, { ...item.body, body: step.body, sequence: undefined }, { dueAt: due, contactId: item.contact_id ?? undefined });
     }
@@ -374,7 +375,7 @@ function companies(q: string) {
 
 function companyDetail(name: string) {
   const key = normCompany(name);
-  const jobs = (db.prepare(`SELECT id, company, title, location, remote, status, fit_score, fit, sources, first_seen, posted_at, apply_url, salary_min, salary_max, currency, report_num, score5, decision, confidence, legitimacy, archetype, summary, triage, engine_status
+  const jobs = (db.prepare(`SELECT id, company, title, location, remote, status, fit_score, fit, sources, first_seen, posted_at, deadline, apply_url, salary_min, salary_max, currency, report_num, score5, decision, confidence, legitimacy, archetype, summary, triage, engine_status
     FROM jobs WHERE status != 'filtered' AND company LIKE ? ORDER BY fit_score DESC NULLS LAST, first_seen DESC`).all(`%${name}%`) as any[])
     .filter((j) => normCompany(j.company).includes(key) || key.includes(normCompany(j.company)))
     .map((j) => decorate(j));
@@ -389,7 +390,7 @@ function companyDetail(name: string) {
   return { name, jobs, filtered, filteredReasons: reasons, target, research, warmPaths: warmPaths(name), lastSearch: searches };
 }
 
-function today() {
+export function today() {
   return {
     queue: (db.prepare(`SELECT q.*, j.company, j.title AS job_title, j.fit_score FROM queue q LEFT JOIN jobs j ON j.id = q.job_id
       WHERE q.status IN ('pending','approved') ORDER BY q.status = 'approved' DESC, j.fit_score DESC NULLS LAST, q.created_at`).all() as any[]).map(parseQueue),
@@ -399,7 +400,7 @@ function today() {
     newMatches: (() => {
       const warm = warmCounts();
       return (db.prepare(`SELECT id, company, title, location, remote, fit_score, fit, status, sources, first_seen, posted_at, apply_url,
-        salary_min, salary_max, currency, report_num, score5, decision, confidence, legitimacy, archetype, summary, triage, engine_status, jd_status, jd_source FROM jobs WHERE status IN ('shortlisted','needs-referral')
+        salary_min, salary_max, currency, report_num, score5, decision, confidence, legitimacy, archetype, summary, triage, engine_status, jd_status, jd_source, deadline FROM jobs WHERE status IN ('shortlisted','needs-referral')
         OR (status = 'sourced' AND json_extract(triage, '$.verdict') = 'PASS')
         ORDER BY first_seen DESC, fit_score DESC LIMIT 12`).all() as any[]).map((j) => {
         return { ...decorate(j), warm: warm.get(normCompany(j.company)) ?? 0 };
@@ -408,12 +409,16 @@ function today() {
     recent: (() => {
       const warm = warmCounts();
       return (db.prepare(`SELECT id, company, title, location, remote, fit_score, fit, status, sources, first_seen, posted_at, apply_url,
-        salary_min, salary_max, currency, updated_at, report_num, score5, decision, confidence, legitimacy, archetype, summary, triage, engine_status, jd_status, jd_source FROM jobs WHERE status IN ('evaluating','tailoring')
+        salary_min, salary_max, currency, updated_at, report_num, score5, decision, confidence, legitimacy, archetype, summary, triage, engine_status, jd_status, jd_source, deadline FROM jobs WHERE status IN ('evaluating','tailoring')
         OR (updated_at >= datetime('now', '-1 day') AND status NOT IN ('sourced','filtered'))
         ORDER BY status IN ('evaluating','tailoring') DESC, updated_at DESC LIMIT 20`).all() as any[]).map((j) => {
         return { ...decorate(j), warm: warm.get(normCompany(j.company)) ?? 0 };
       });
     })(),
+    // Applied, and nothing has happened since: offered for closing on Today. "Still waiting" writes a history row, which restarts the 60 days.
+    quiet: db.prepare(`SELECT id, company, title, status, last FROM (
+        SELECT j.id, j.company, j.title, j.status, COALESCE((SELECT MAX(ts) FROM job_history h WHERE h.job_id = j.id), j.updated_at) last
+        FROM jobs j WHERE j.status IN ('applied', 'referred')) WHERE last < datetime('now', '-60 days') ORDER BY last LIMIT 20`).all(),
     stages: pipelineCounts(),
     running: db.prepare(`SELECT id, agent, job_id, started_at FROM runs WHERE status = 'running' ORDER BY id DESC`).all(),
     needsYou: db.prepare(`SELECT id, agent, job_id, needs, ended_at FROM runs WHERE status = 'needs-user' ORDER BY id DESC LIMIT 10`).all(),
@@ -425,6 +430,15 @@ function today() {
  * One job row as the desk sees it. Engine reports win: 1–5 score, decision, confidence, legitimacy, and an
  * eligibility row built from Block B's requirement table. Roles scored before the engine keep their legacy fields.
  */
+/** Roles that were applied to at some point, whatever happened after. */
+const APPLIED_EVER = ['applied', 'referred', 'interviewing', 'offer', 'accepted', 'rejected', 'withdrawn'];
+/** Other roles at the same company the user already applied to, so Review can say so before they apply twice. */
+export function appliedHere(j: { id: string; company: string }) {
+  const key = normCompany(j.company);
+  return (db.prepare(`SELECT id, company, title, status FROM jobs WHERE status IN (${APPLIED_EVER.map(() => '?').join(',')})`).all(...APPLIED_EVER) as { id: string; company: string; title: string; status: string }[])
+    .filter((o) => o.id !== j.id && normCompany(o.company) === key).map(({ id, title, status }) => ({ id, title, status }));
+}
+
 function decorate(j: any) {
   const fit = j.fit ? JSON.parse(j.fit) : null;
   const sum = j.summary ? JSON.parse(j.summary) : null;
@@ -436,7 +450,7 @@ function decorate(j: any) {
     ? (key.length >= 3 ? key : reqs).slice(0, 6).map((r) => ({ criterion: String(r.requirement).replace(/\s+/g, ' ').slice(0, 48), status: MATCH[r.match] ?? 'unknown', importance: r.importance }))
     : fit?.eligibility ?? null;
   return {
-    ...j, fit: undefined, summary: undefined, triage: tri,
+    ...j, fit: undefined, summary: undefined, triage: tri, appliedHere: appliedHere(j),
     verdict: sum ? ({ Apply: 'apply', Consider: 'referral-only', 'Research first': 'referral-only', Skip: 'skip' } as Record<string, string>)[sum.final_decision] ?? null : fit?.verdict ?? (tri ? `triage ${String(tri.verdict).toLowerCase()}` : null),
     triageVerdict: tri?.verdict ?? null,
     rationale: sum ? (sum.top_strengths?.[0] ?? sum.next_action ?? null) : fit?.rationale ?? tri?.reason ?? null,
@@ -466,6 +480,7 @@ function jobDetail(id: string) {
     flagged: postingFlag(id),
     gates: jobGates(job),
     warmPaths: warmPaths(job.company),
+    appliedHere: appliedHere(job),
     engine: job.report_num ? {
       report: job.report_num, score: job.score5, decision: job.decision, confidence: job.confidence, legitimacy: job.legitimacy,
       archetype: job.archetype, status: job.engine_status, summary: job.summary ? JSON.parse(job.summary) : null,
@@ -522,7 +537,7 @@ const routes: [string, RegExp, Handler][] = [
     if (p.get('company')) { where.push('company LIKE ?'); args.push(`%${p.get('company')}%`); }
     const warm = warmCounts();
     return db.prepare(`SELECT id, company, title, location, remote, status, fit_score, fit, source, sources, first_seen, posted_at, updated_at, apply_url,
-      salary_min, salary_max, currency, report_num, score5, decision, confidence, legitimacy, archetype, summary, triage, engine_status, jd_status, jd_source FROM jobs WHERE ${where.join(' AND ')} ORDER BY fit_score DESC NULLS LAST, first_seen DESC LIMIT 1000`).all(...args)
+      salary_min, salary_max, currency, report_num, score5, decision, confidence, legitimacy, archetype, summary, triage, engine_status, jd_status, jd_source, deadline FROM jobs WHERE ${where.join(' AND ')} ORDER BY fit_score DESC NULLS LAST, first_seen DESC LIMIT 1000`).all(...args)
       .map((j: any) => {
         return { ...decorate(j), warm: warm.get(normCompany(j.company)) ?? 0 };
       });

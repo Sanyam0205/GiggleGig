@@ -97,8 +97,17 @@ export function addManualJob(url: string, description: string, company = 'Unknow
 /** Every kind of slip the desk knows how to show. `cli queue` refuses anything else. */
 export const QUEUE_KINDS = ['application', 'referral', 'connection', 'email', 'followup', 'thank-you', 'hiring-manager', 'status-change'] as const;
 
+export const MAX_FOLLOWUPS = 2;
+/** How many more follow-up messages this application may get. One the user rejected was never sent, so it does not count. */
+export function followupsLeft(jobId: string): number {
+  const { n } = db.prepare(`SELECT COUNT(*) n FROM queue WHERE kind = 'followup' AND job_id = ? AND status != 'rejected'`).get(jobId) as { n: number };
+  return Math.max(0, MAX_FOLLOWUPS - n);
+}
+
 export function addQueue(kind: string, jobId: string | null, title: string, body: object, opts: { dueAt?: string; contactId?: number } = {}) {
   if (!QUEUE_KINDS.includes(kind as any)) throw new Error(`unknown queue kind "${kind}" (one of: ${QUEUE_KINDS.join(', ')})`);
+  // Enforced here, not on the desk: agents queue follow-ups through the CLI too.
+  if (kind === 'followup' && jobId && !followupsLeft(jobId)) throw new Error(`this application already has ${MAX_FOLLOWUPS} follow-ups`);
   const { lastInsertRowid } = db.prepare(`INSERT INTO queue (kind, job_id, contact_id, title, body, status, due_at) VALUES (?, ?, ?, ?, ?, ?, ?)`)
     .run(kind, jobId, opts.contactId ?? null, title, JSON.stringify(body), opts.dueAt ? 'scheduled' : 'pending', opts.dueAt ?? null);
   return Number(lastInsertRowid);

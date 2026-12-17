@@ -7,7 +7,7 @@ import { pool, startRun } from '../agent.ts';
 import { loadSearch, preferenceRules } from '../config.ts';
 import { ENGINE_DATA, ENGINE_DIR, ENGINE_FILES, yaml } from './paths.ts';
 import { engineAgent } from './run.ts';
-import { fillJds } from '../pipeline/jd.ts';
+import { fillJds, retryUnread } from '../pipeline/jd.ts';
 import { to100 } from './reports.ts';
 import { quarantine } from '../pipeline/posting-guard.ts';
 
@@ -25,6 +25,7 @@ async function triageNow(limit: number, ids?: string[]) {
   const select = () => (ids?.length
     ? db.prepare(`${pick} AND id IN (${ids.map(() => '?').join(',')})`).all(...ids)
     : db.prepare(`${pick} ORDER BY first_seen DESC LIMIT ?`).all(limit)) as any[];
+  if (!ids?.length) await retryUnread(run.log);
   if (!select().length) { run.finish('nothing to triage'); return { triaged: 0 }; }
   // The full description first: a verdict on a snippet is a guess.
   await fillJds(run.log, ids?.length ? ids : select().map((j) => j.id));

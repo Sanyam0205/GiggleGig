@@ -25,6 +25,7 @@
 3. **Hiring-manager identification** (4–5 days later, or if they can't refer): "No worries at all. Do you know who the hiring manager for <team> is? I'd love to share a short analysis I wrote on <product>."
 
 ## Follow-up cadence
+At most **2 follow-up messages per application**, each ≤ 60 words. The app refuses a third; do not work around it with another slip kind.
 Connection request → if accepted, ask within 24 h → nudge at day 4 → final at day 9 → mark cold.
 Applied without referral → hiring-manager message within 48 h.
 After interview → thank-you within 24 h.

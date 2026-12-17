@@ -14,6 +14,7 @@ import { getJob, jobDir, writeJd } from './store.ts';
 /** job: runs on one role. input: what the user types first. writes: can change the candidate's profile once approved. */
 export const MODES: Record<string, { job?: boolean; input?: boolean; writes?: boolean }> = {
   cover: { job: true },
+  'interview-redflag': { job: true },
   upskill: {},
   titles: {},
   ofertas: {},
@@ -88,6 +89,10 @@ export async function runMode(mode: string, o: { jobId?: string; input?: string;
     const job = getJob(o.jobId);
     lines.push(job.report_num ? `Slug mode: evaluation report #${job.report_num} (${job.report_path}), ${job.title} at ${job.company}.` : `Paste mode: the job description is in ${writeJd(job)}.`,
       `When the letter is final, also write the letter text alone, as Markdown, to ${join(jobDir(o.jobId), 'cover-letter.md')}.`);
+  }
+  if (mode === 'interview-redflag' && o.jobId) {
+    const job = getJob(o.jobId);
+    lines.push(`Only this company: ${job.company} (${job.title}). If there are no session files for it, work from the candidate's notes below and treat them as the one session on file; do not stop for a missing transcript. Say plainly how little one set of notes can show.`);
   }
   if (mode === 'ofertas' && !o.input) {
     const roles = offerRoles();

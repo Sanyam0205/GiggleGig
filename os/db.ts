@@ -142,7 +142,11 @@ const MIGRATIONS = ['ALTER TABLE queue ADD COLUMN due_at TEXT', 'ALTER TABLE run
   'ALTER TABLE jobs ADD COLUMN jd_status TEXT',
   'ALTER TABLE jobs ADD COLUMN jd_source TEXT',
   // Why a run stopped and waits for the user (status needs-user): a CAPTCHA, a sign-in, the review page.
-  'ALTER TABLE runs ADD COLUMN needs TEXT'];
+  'ALTER TABLE runs ADD COLUMN needs TEXT',
+  // The application deadline the posting states, and how often reading its description has failed.
+  'ALTER TABLE jobs ADD COLUMN deadline TEXT',
+  'ALTER TABLE jobs ADD COLUMN jd_tries INTEGER',
+  'ALTER TABLE jobs ADD COLUMN jd_tried_at TEXT'];
 
 const hasColumn = (table: string, column: string) => (db.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[]).some((c) => c.name === column);
 const pending = MIGRATIONS.filter((sql) => {
