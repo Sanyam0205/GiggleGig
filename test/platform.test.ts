@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import { missingBuilds, nodeCheck } from '../os/doctor.ts';
 import { browserCandidates, gitBash, killTreeCommand, launcher, pythonNames, tarBin, urlPath, venvPython, which } from '../os/platform.ts';
-import { backendFor, jobEnv, jobs, plist, taskScript, taskXml } from '../os/schedule.ts';
+import { backendFor, jobEnv, jobs, plist, searchJob, setSearchTimes, taskScript, taskXml } from '../os/schedule.ts';
 
 const WIN_ENV = {
   PATH: 'C:\\Windows\\System32;C:\\Users\\me\\.local\\bin;C:\\Users\\me\\AppData\\Roaming\\npm',
@@ -101,6 +101,16 @@ describe('scheduler', () => {
     expect(taskXml(list[3], 'x.cmd')).toContain('<Interval>PT30M</Interval>');
     expect(taskXml(list[4], 'x.cmd')).toContain('<Interval>PT90M</Interval>');
     expect(taskXml(list[1], 'x.cmd')).toContain('<RunLevel>LeastPrivilege</RunLevel>');
+  });
+  it('writes the daily search job with one trigger per chosen time', () => {
+    const job = searchJob(['09:30', '18:05']);
+    expect(jobEnv(job, {}).GIGGLEGIG_SCHEDULED).toBe('1');
+    expect(plist(job, {}, '/n/node', '/app', '/app/logs')).toContain('<array><dict><key>Hour</key><integer>9</integer><key>Minute</key><integer>30</integer></dict><dict><key>Hour</key><integer>18</integer><key>Minute</key><integer>5</integer></dict></array>');
+    expect(taskXml(job, 'x.cmd').match(/<CalendarTrigger>/g)).toHaveLength(2);
+    expect(taskXml(job, 'x.cmd')).toContain('T18:05:00');
+  });
+  it('refuses times that are not HH:MM before touching the system scheduler', () => {
+    for (const bad of [['25:00'], ['9am'], ['09:00; rm'], 'nope', [7]]) expect(() => setSearchTimes(bad)).toThrow(/09:30/);
   });
   it('writes a Windows job script that sets the environment and logs output', () => {
     const script = taskScript(list[1], { CLAUDE_BIN: 'C:\\Users\\me\\.local\\bin\\claude.exe' }, 'C:\\node\\node.exe', 'C:\\app', 'C:\\app\\data\\logs');

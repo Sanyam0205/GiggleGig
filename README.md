@@ -266,7 +266,9 @@ Measured on one run, at API prices (your plan's usage, not a bill): quick review
 
 ## Optional extras
 
-**Run it on a schedule (macOS, off by default).** GiggleGig is built to run when you press a button. If you do want it unattended:
+**Run it on a schedule (off by default).** GiggleGig is built to run when you press a button. To search every day at times you pick (macOS or Windows), open Profile → Sources & alerts → **Search daily at**.
+
+For the full unattended set instead:
 ```bash
 npm run schedule:install     # desk always on · 07:00 briefing · scout every 4 h · fast lane · inbox and follow-ups every 30 min
 npm run schedule:uninstall

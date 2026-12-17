@@ -17,7 +17,7 @@ import { ingest } from '../os/pipeline/ingest.ts';
 import { db } from '../os/db.ts';
 import { scout } from '../os/pipeline/scout.ts';
 import { sourcesReport } from '../os/server.ts';
-import { fetchFirecrawlApi, firecrawlQueries, parseResult } from '../os/sources/firecrawl-api.ts';
+import { atsQueries, fetchAtsSearch, fetchFirecrawlApi, firecrawlQueries, parseResult } from '../os/sources/firecrawl-api.ts';
 import { allowedByRobots, HostPacer, isPublicUrl, parseRobots, robotsAllows } from '../os/sources/polite.ts';
 import { extractJobs, fetchRendered } from '../os/sources/rendered.ts';
 import { fetchJSearch } from '../os/sources/apis.ts';
@@ -93,6 +93,27 @@ describe('rendered career pages', () => {
     expect(jobs).toHaveLength(1);
     expect(log.join('\n')).toMatch(/Blocked Co: skipped, its robots\.txt/);
     expect(log.join('\n')).toMatch(/Broken Co: could not read the page/);
+  });
+});
+
+describe('ATS search', () => {
+  it('builds one site: query per system from titles and locations only', () => {
+    const q = atsQueries(cfg({ queries: ['frontend engineer', 'react "lead"'], locations: ['London'], remote: { accept: true } }));
+    expect(q).toHaveLength(7);
+    expect(q[0]).toBe('site:jobs.ashbyhq.com ("frontend engineer" OR "react lead") (remote OR "London")');
+    expect(atsQueries(cfg({ queries: ['nurse'], remote: { accept: true, only: true } }))[2]).toBe('site:jobs.lever.co ("nurse") remote');
+    expect(atsQueries(cfg({ queries: [] }))).toEqual([]);
+  });
+  it('asks for the past week and tags what it finds', async () => {
+    const bodies: any[] = [];
+    const fetchImpl = async (_url: any, init: any) => { bodies.push(JSON.parse(init.body)); return json({ data: { web: [{ url: 'https://jobs.lever.co/acme/1', title: 'Acme - Staff Nurse' }] } }); };
+    const jobs = await fetchAtsSearch(cfg(), () => {}, fetchImpl as any, 'k');
+    expect(bodies.map((b) => b.tbs)).toEqual(Array(7).fill('qdr:w'));
+    expect(jobs).toEqual([expect.objectContaining({ source: 'ats-search', company: 'Acme', title: 'Staff Nurse' })]);
+  });
+  it('reads company and role from Workday and Greenhouse results', () => {
+    expect(parseResult('Staff Nurse', 'https://acme.wd5.myworkdayjobs.com/en-US/careers/job/R-1')).toEqual({ title: 'Staff Nurse', company: 'Acme' });
+    expect(parseResult('Job Application for Staff Nurse at Acme', 'https://job-boards.greenhouse.io/acme/jobs/1')).toEqual({ title: 'Staff Nurse', company: 'Acme' });
   });
 });
 

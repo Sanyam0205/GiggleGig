@@ -5,6 +5,7 @@ import { TailorMode } from '../parts/TailorMode';
 import { AlertsPanel } from '../parts/AlertsPanel';
 import { EnginePanel } from '../parts/EnginePanel';
 import { BrowserBoards } from '../parts/BrowserBoards';
+import { SearchSchedule } from '../parts/SearchSchedule';
 
 const GROUPS: { key: string; setting: string; run: string; title: string; note: (g: any) => string }[] = [
   { key: 'jobspy', setting: 'jobspy', run: 'jobspy', title: 'Job boards', note: (g) => g.python ? `Searches ${g.locations?.join(', ')} for your queries, last 48 h` : 'Needs Python 3.10+ with python-jobspy in .venv' },
@@ -23,6 +24,7 @@ const GROUPS: { key: string; setting: string; run: string; title: string; note: 
   { key: 'firecrawl', setting: 'firecrawl', run: 'firecrawl', title: 'Firecrawl crawl', note: (g) => `An agent crawls career pages no adapter reads and searches the job platforms in your settings with Firecrawl. Up to ${g.maxCalls} Firecrawl calls a run (they use Firecrawl credits).` },
   { key: 'firecrawlApi', setting: 'firecrawlApi', run: 'firecrawlApi', title: 'Firecrawl search (your key)', note: (g) => g.key ? `Searches the web for your roles and locations. Only those words are sent. Up to ${g.maxCalls} searches a run, each using Firecrawl credits` : 'No key yet: add FIRECRAWL_API_KEY to .env to switch this on' },
   { key: 'rendered', setting: 'rendered', run: 'rendered', title: 'Career pages that need a browser', note: (g) => g.companies ? `Opens ${Math.min(g.companies, g.maxPages)} company career pages in a hidden browser and reads their job links. Skips any page its robots.txt disallows` : 'No company is marked for this yet. Company research marks a company when its careers page only lists jobs after it loads' },
+  { key: 'atsSearch', setting: 'atsSearch', run: 'atsSearch', title: 'Company job pages first (ATS search)', note: (g) => g.key ? 'Searches Ashby, Greenhouse, Lever, Workday, Workable, SmartRecruiters and Wellfound for your titles, past week. Only titles and locations are sent. 7 searches a run, using Firecrawl credits' : 'No key yet: add FIRECRAWL_API_KEY to .env to switch this on' },
   { key: 'web', setting: 'webSearch', run: 'web', title: 'Open web search', note: () => 'An agent searches ATS pages, Wellfound and career sites the other scouts miss, and adds boards it discovers' },
 ];
 
@@ -70,7 +72,7 @@ export function Sources({ embedded = false }: { embedded?: boolean }) {
 
       <section className="automation">
         <h2 className="section">Automation</h2>
-        <p className="muted">The 07:00 briefing scouts every enabled source, scores new roles, checks your inbox and calendar, and (in automatic mode) tailors resumes. A full scout runs every 4 hours; the fast lane in between.</p>
+        <SearchSchedule />
         <TailorMode />
         <AlertsPanel />
       </section>

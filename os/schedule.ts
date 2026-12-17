@@ -5,22 +5,44 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, unlinkSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import path, { join } from 'node:path';
-import { loadSearch } from './config.ts';
+import { loadSearch, saveSearch } from './config.ts';
 import { DATA_DIR, findClaude, findPython, ROOT } from './paths.ts';
 import { PLATFORM, type Platform } from './platform.ts';
 
-export interface Job { label: string; args: string[]; when: { calendar?: { Hour: number; Minute: number }; interval?: number; keepAlive?: boolean } }
+export interface Job { label: string; args: string[]; when: { calendar?: { Hour: number; Minute: number }[]; interval?: number; keepAlive?: boolean } }
 
 /** The same five jobs on every platform. */
 export function jobs(fastlaneMinutes = 90): Job[] {
   return [
     { label: 'os.gigglegig.desk', args: ['serve'], when: { keepAlive: true } },
-    { label: 'os.gigglegig.briefing', args: ['briefing'], when: { calendar: { Hour: 7, Minute: 0 } } },
+    { label: 'os.gigglegig.briefing', args: ['briefing'], when: { calendar: [{ Hour: 7, Minute: 0 }] } },
     // Scout only; the fast lane and the morning briefing score what it finds, so plan usage stays predictable.
-    { label: 'os.gigglegig.scout', args: ['scout', 'ats', 'jobspy', 'jsearch', 'adzuna', 'jooble', 'startups', 'firecrawl', 'firecrawlApi', 'rendered', 'remoteok', 'remotive', 'gmail'], when: { interval: 4 * 3600 } },
+    { label: 'os.gigglegig.scout', args: ['scout', 'ats', 'jobspy', 'jsearch', 'adzuna', 'jooble', 'startups', 'firecrawl', 'firecrawlApi', 'atsSearch', 'rendered', 'remoteok', 'remotive', 'gmail'], when: { interval: 4 * 3600 } },
     { label: 'os.gigglegig.watch', args: ['watch'], when: { interval: 1800 } },
     { label: 'os.gigglegig.fastlane', args: ['fastlane'], when: { interval: fastlaneMinutes * 60 } },
   ];
+}
+
+/** What the desk's Search button does (scan + quick review), at the times of day the user picked. */
+export function searchJob(times: string[]): Job {
+  return { label: 'os.gigglegig.search', args: ['scout', '--score'], when: { calendar: times.map((t) => ({ Hour: Number(t.slice(0, 2)), Minute: Number(t.slice(3)) })) } };
+}
+
+/** Installs or, with no times, removes the daily search. It touches that one job only, never the other five. */
+export function setSearchTimes(input: unknown): string[] {
+  if (!Array.isArray(input) || input.length > 24 || !input.every((t) => typeof t === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(t))) throw new Error('Times must look like 09:30.');
+  const times = [...new Set(input as string[])].sort();
+  const backend = backendFor();
+  if (backend.name === 'none') throw new Error('Scheduling is available on macOS and Windows only.');
+  if (times.length) { mkdirSync(LOGS, { recursive: true }); backend.install([searchJob(times)]); }
+  else backend.uninstall([searchJob([])]);
+  saveSearch((c) => { c.searchTimes = times; });
+  return times;
+}
+
+export function searchSchedule() {
+  const backend = backendFor();
+  return { supported: backend.name !== 'none', times: backend.installed(searchJob([])) ? loadSearch().searchTimes ?? [] : [] };
 }
 
 /**
@@ -48,7 +70,7 @@ export function plist(job: Job, env: Record<string, string>, node = process.exec
   const when = job.when.keepAlive
     ? '<key>KeepAlive</key><true/><key>RunAtLoad</key><true/>'
     : job.when.calendar
-      ? `<key>StartCalendarInterval</key><dict><key>Hour</key><integer>${job.when.calendar.Hour}</integer><key>Minute</key><integer>${job.when.calendar.Minute}</integer></dict>`
+      ? `<key>StartCalendarInterval</key><array>${job.when.calendar.map((t) => `<dict><key>Hour</key><integer>${t.Hour}</integer><key>Minute</key><integer>${t.Minute}</integer></dict>`).join('')}</array>`
       : `<key>StartInterval</key><integer>${job.when.interval}</integer>`;
   return `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -120,7 +142,7 @@ export function taskXml(job: Job, script: string) {
   const trigger = job.when.keepAlive
     ? '<LogonTrigger><Enabled>true</Enabled></LogonTrigger>'
     : job.when.calendar
-      ? `<CalendarTrigger><StartBoundary>2026-01-01T${String(job.when.calendar.Hour).padStart(2, '0')}:${String(job.when.calendar.Minute).padStart(2, '0')}:00</StartBoundary><Enabled>true</Enabled><ScheduleByDay><DaysInterval>1</DaysInterval></ScheduleByDay></CalendarTrigger>`
+      ? job.when.calendar.map((t) => `<CalendarTrigger><StartBoundary>2026-01-01T${String(t.Hour).padStart(2, '0')}:${String(t.Minute).padStart(2, '0')}:00</StartBoundary><Enabled>true</Enabled><ScheduleByDay><DaysInterval>1</DaysInterval></ScheduleByDay></CalendarTrigger>`).join('')
       : `<TimeTrigger><Repetition><Interval>PT${Math.round(job.when.interval! / 60)}M</Interval><StopAtDurationEnd>false</StopAtDurationEnd></Repetition><StartBoundary>${start}</StartBoundary><Enabled>true</Enabled></TimeTrigger>`;
   const restart = job.when.keepAlive ? '<RestartOnFailure><Interval>PT1M</Interval><Count>999</Count></RestartOnFailure>' : '';
   return `<?xml version="1.0" encoding="UTF-16"?>
@@ -187,6 +209,6 @@ export function schedule(action: string) {
   const backend = backendFor();
   const list = jobs(loadSearch().fastlane?.everyMinutes ?? 90);
   if (action === 'install') { mkdirSync(LOGS, { recursive: true }); return backend.install(list); }
-  if (action === 'uninstall') return backend.uninstall(list);
-  return list.map((j) => ({ job: j.label, backend: backend.name, installed: backend.installed(j), runs: j.args.join(' ') }));
+  if (action === 'uninstall') return backend.uninstall([...list, searchJob([])]);
+  return [...list, searchJob(loadSearch().searchTimes ?? [])].map((j) => ({ job: j.label, backend: backend.name, installed: backend.installed(j), runs: j.args.join(' ') }));
 }

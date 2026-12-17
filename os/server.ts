@@ -18,6 +18,7 @@ import { applyEmails, attachable, downloadUrl, draftPreview, emailApplication, g
 import { hostAllowed, insideDir, lanAddresses } from './guard.ts';
 import { detached, isWindows, killTree, pidAlive, urlPath } from './platform.ts';
 import { jsearchUsage } from './sources/apis.ts';
+import { searchSchedule, setSearchTimes } from './schedule.ts';
 import { FASTLANE_STEPS, loadSearch, loadTargets, profileGaps, saveSearch } from './config.ts';
 import { fastlaneSteps } from './pipeline/fastlane.ts';
 import { countryCode, countryName } from './locale.ts';
@@ -98,6 +99,7 @@ function startPipeline(cmd: string, args: string[] = [], key = args.length ? `${
 
 // Platforms the scouts pull from. `prefix` matches the source tags stored on each job.
 const PLATFORMS: { key: string; group: string; name: string; prefix: string; how: string }[] = [
+  { key: 'ats-search', group: 'atsSearch', name: 'Company job pages', prefix: 'ats-search', how: 'site: search of Ashby, Greenhouse, Lever, Workday, Workable, SmartRecruiters, Wellfound' },
   { key: 'jobspy:linkedin', group: 'jobspy', name: 'LinkedIn', prefix: 'jobspy:linkedin', how: 'Public guest listings via JobSpy' },
   { key: 'jobspy:naukri', group: 'jobspy', name: 'Naukri', prefix: 'jobspy:naukri', how: 'Public listings via JobSpy' },
   { key: 'jobspy:indeed', group: 'jobspy', name: 'Indeed', prefix: 'jobspy:indeed', how: 'Public listings via JobSpy' },
@@ -141,7 +143,7 @@ const PLATFORMS: { key: string; group: string; name: string; prefix: string; how
 
 const GROUP_ENABLED = (cfg: ReturnType<typeof loadSearch>, group: string) => ({
   ats: cfg.sources.ats, jobspy: cfg.sources.jobspy.enabled, remoteok: cfg.sources.remoteok, remotive: cfg.sources.remotive,
-  hackernews: cfg.sources.hackernews, startups: cfg.sources.startups?.enabled, firecrawl: cfg.sources.firecrawl?.enabled, firecrawlApi: cfg.sources.firecrawlApi?.enabled, rendered: cfg.sources.rendered?.enabled, browser: (cfg.sources.browser?.boards ?? []).some((b) => b.enabled), gmail: cfg.sources.gmailAlerts.enabled, web: cfg.sources.webSearch.enabled, manual: true,
+  hackernews: cfg.sources.hackernews, startups: cfg.sources.startups?.enabled, firecrawl: cfg.sources.firecrawl?.enabled, firecrawlApi: cfg.sources.firecrawlApi?.enabled, atsSearch: cfg.sources.atsSearch?.enabled ?? true, rendered: cfg.sources.rendered?.enabled, browser: (cfg.sources.browser?.boards ?? []).some((b) => b.enabled), gmail: cfg.sources.gmailAlerts.enabled, web: cfg.sources.webSearch.enabled, manual: true,
   apis: cfg.sources.apis.jsearch || cfg.sources.apis.adzuna || cfg.sources.apis.jooble,
 } as Record<string, boolean>)[group];
 
@@ -216,6 +218,7 @@ export function sourcesReport() {
       web: { enabled: cfg.sources.webSearch.enabled },
       firecrawl: { enabled: Boolean(cfg.sources.firecrawl?.enabled), maxCalls: cfg.sources.firecrawl?.maxCalls ?? 0 },
       firecrawlApi: { enabled: Boolean(cfg.sources.firecrawlApi?.enabled), maxCalls: cfg.sources.firecrawlApi?.maxCalls ?? 0, key: Boolean(process.env.FIRECRAWL_API_KEY) },
+      atsSearch: { enabled: cfg.sources.atsSearch?.enabled ?? true, key: Boolean(process.env.FIRECRAWL_API_KEY) },
       browser: { boards: (cfg.sources.browser?.boards ?? []).map((b) => ({ ...b, ...boardState(b.key) })) },
       rendered: { enabled: Boolean(cfg.sources.rendered?.enabled), maxPages: cfg.sources.rendered?.maxPages ?? 0, companies: loadTargets().filter((t) => t.render && t.careersUrl).length },
       startups: { enabled: Boolean(cfg.sources.startups?.enabled), remoteOnly: Boolean(cfg.remote.only), country: cfg.sources.startups?.remoteCountry },
@@ -742,6 +745,8 @@ const routes: [string, RegExp, Handler][] = [
     weakSpots: weakSpots(),
   })],
   ['GET', /^\/api\/sources$/, () => sourcesReport()],
+  ['GET', /^\/api\/schedule$/, () => searchSchedule()],
+  ['POST', /^\/api\/schedule$/, async (req) => ({ supported: true, times: setSearchTimes((await readBody(req)).times) })],
   ['GET', /^\/api\/setup$/, (q) => setupSteps(new URL(q.url ?? '/', 'http://x').searchParams.has('fresh'))],
   ['GET', /^\/api\/guide$/, () => ({ text: readIf(join(ROOT, 'GUIDE.md')) ?? 'The guide (GUIDE.md) is missing from this install.', version: JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8')).version ?? null })],
   ['POST', /^\/api\/browser-boards$/, async (req) => {
@@ -757,6 +762,7 @@ const routes: [string, RegExp, Handler][] = [
       if (b.source) {
         const { key, enabled } = b.source;
         if (key === 'firecrawlApi') c.sources.firecrawlApi = { maxCalls: 10, ...c.sources.firecrawlApi, enabled };
+        else if (key === 'atsSearch') c.sources.atsSearch = { enabled: Boolean(enabled) };
         else if (key === 'rendered') c.sources.rendered = { maxPages: 15, perHostDelayMs: 2000, ...c.sources.rendered, enabled };
         else if (key === 'jobspy' || key === 'gmailAlerts' || key === 'webSearch' || key === 'startups' || key === 'firecrawl') (c.sources as any)[key].enabled = enabled;
         else if (key === 'apis') { c.sources.apis.jsearch = enabled; c.sources.apis.adzuna = enabled; c.sources.apis.jooble = enabled; }
@@ -776,7 +782,7 @@ const routes: [string, RegExp, Handler][] = [
     });
     return { automation: cfg.automation, sources: cfg.sources, alerts: cfg.alerts, fastlane: cfg.fastlane, inbox: cfg.inbox, calendar: cfg.calendar ?? { enabled: false }, desk: cfg.desk ?? { lan: false } };
   }],
-  ['POST', /^\/api\/run\/scout\/(ats|jobspy|apis|jsearch|adzuna|jooble|startups|firecrawl|firecrawlApi|rendered|browser|remoteok|remotive|hackernews|gmail|web)$/, (_q, _r, m) => startPipeline('scout', [m[1], '--score'], `scout:${m[1]}`)],
+  ['POST', /^\/api\/run\/scout\/(ats|jobspy|apis|jsearch|adzuna|jooble|startups|firecrawl|firecrawlApi|atsSearch|rendered|browser|remoteok|remotive|hackernews|gmail|web)$/, (_q, _r, m) => startPipeline('scout', [m[1], '--score'], `scout:${m[1]}`)],
   ['GET', /^\/api\/config$/, () => ({ search: loadSearch(), lanUrl: lanUrl(), lan: { on: lanOn, wanted: Boolean(loadSearch().desk?.lan) }, profile: profile(), candidate: candidateState() })],
 ];
 

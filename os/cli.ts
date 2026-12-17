@@ -54,7 +54,7 @@ const commands: Record<string, { help: string; run: () => unknown | Promise<unkn
   },
   stats: { help: 'stats — jobs by status', run: () => pipelineCounts() },
   scout: {
-    help: 'scout [ats jobspy jsearch adzuna jooble startups remoteok remotive hackernews gmail firecrawl firecrawlApi rendered browser web] [--score] — find roles; --score also triages them; browser runs only when named',
+    help: 'scout [ats jobspy jsearch adzuna jooble startups remoteok remotive hackernews gmail firecrawl firecrawlApi atsSearch rendered browser web] [--score] — find roles; --score also triages them; browser runs only when named',
     run: async () => {
       if (has('score')) return (await import('./pipeline/search.ts')).search(args);
       return scout(args);

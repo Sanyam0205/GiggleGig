@@ -60,6 +60,8 @@ export interface SearchConfig {
   calendar?: { enabled: boolean };
   /** lan: let other devices on the network reach the desk (with the token). Off by default; takes effect on the next start. */
   desk?: { lan?: boolean };
+  /** Times of day ("HH:MM") the system scheduler runs a full search. Set from Profile → Sources. */
+  searchTimes?: string[];
   /** autoEvaluate: false keeps the costly full evaluation for the roles you pick. */
   engine: { enabled: boolean; triageBatch: number; evaluatePerRun: number; evaluateFastlane: number; autoEvaluate?: boolean };
   /** The candidate's own rules. Kept in settings, so a resume upload never loses them; triage and evaluation read them every run. */
@@ -87,6 +89,8 @@ export interface SearchConfig {
     browser?: { boards: BrowserBoard[] };
     /** Firecrawl's search API with the user's own key (FIRECRAWL_API_KEY in .env). Sends role titles and locations only. */
     firecrawlApi?: { enabled: boolean; maxCalls: number };
+    /** `site:` searches of ATS pages (Ashby, Greenhouse, Lever, Workday…) through the same key. On unless switched off. */
+    atsSearch?: { enabled: boolean };
     /** Startup and remote-first boards. `boards` picks which run; the rest say what to ask each one for. */
     startups: { enabled: boolean; boards: string[]; remoteCountry: string; wellfoundLocation: string; wellfoundRoles: string[]; rocketshipRoles: string[]; skills: string[] };
     apis: { jsearch: boolean; adzuna: boolean; jooble: boolean; places: string[]; jsearchPerRun: number; adzunaPerRun: number; jooblePerRun: number };

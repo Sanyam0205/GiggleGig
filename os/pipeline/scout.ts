@@ -11,7 +11,7 @@ import { fetchJobSpy } from '../sources/jobspy.ts';
 import { STARTUP_BOARDS } from '../sources/startups.ts';
 import { fetchGmailAlerts, fetchWebSearch } from '../sources/agents.ts';
 import { fetchFirecrawl } from '../sources/firecrawl.ts';
-import { fetchFirecrawlApi } from '../sources/firecrawl-api.ts';
+import { fetchAtsSearch, fetchFirecrawlApi } from '../sources/firecrawl-api.ts';
 import { fetchRendered } from '../sources/rendered.ts';
 import { fetchBrowser } from '../sources/browser.ts';
 import { fetchAdzuna, fetchJooble, fetchJSearch } from '../sources/apis.ts';
@@ -90,6 +90,7 @@ export async function scout(only?: string[], o: ScoutOverrides = {}) {
   // A visible window: only when the user asks for this source by name, never as part of a full search.
   if (only?.includes('browser')) guard('browser', fetchBrowser(cfg, run.log));
   if (src.firecrawlApi?.enabled && on('firecrawlApi')) guard('firecrawlApi', fetchFirecrawlApi(cfg, run.log));
+  if ((src.atsSearch?.enabled ?? true) && on('atsSearch')) guard('atsSearch', fetchAtsSearch(cfg, run.log));
   if (src.webSearch.enabled && on('web')) {
     guard('web', fetchWebSearch(cfg, targets, run.log).then((r) => (addBoards(r.boards, run.log), r.jobs)));
   }
