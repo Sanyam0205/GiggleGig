@@ -26,7 +26,7 @@ Nothing runs on its own: every search, evaluation and CV starts from a button (o
 | **Finds roles everywhere** | LinkedIn, Naukri, Indeed, Google Jobs, Wellfound, Y Combinator, Cutshort, Instahyre, remote boards, Hacker News "Who is hiring", the engine's board feeds you pick (Jobicy, Startup Jobs, Tech in Asia and more, `sources.engineBoards`), company career pages (Greenhouse, Lever, Ashby, Workday and more), Firecrawl crawls and job-alert emails. Any company's career site can be searched by name. |
 | **Screens properly** | Duplicates merged by link, non-job links dropped, the full job description fetched first, pay floor / experience / remote-or-India rules applied. A role without a readable full description cannot pass the quick review. |
 | **Grows its company list** | Every morning it looks up the job boards of companies whose roles passed review and polls them from then on, and sweeps public Greenhouse, Lever, Ashby and Workday boards for fresh matching roles (up to 90 minutes, resumed the next day). |
-| **Drops closed postings** | Each role's posting is checked before review, every morning, and again when you press Evaluate, Tailor or Approve; closed ones are skipped with the reason. Roles no source lists any more for a week, or older than your age limit, are retired too. |
+| **Drops closed postings** | Each role's posting is checked before review, every morning, and again when you press Evaluate, Tailor or Approve; closed ones are skipped with the reason. Roles no source lists any more for a week, or older than your age limit, are retired too, including reposts whose posting page still shows the original, older date. |
 | **Remote and India** | Remote roles open to India, plus office or hybrid roles in Indian cities. Remote scores higher; region-locked remote and offices abroad are dropped. |
 | **Tailors truthfully** | A one-page, ATS-friendly CV (PDF and Word) built only from facts in your resume, fact-checked, then read by three reviewer agents (ATS parser, recruiter, hiring manager). |
 | **Drafts, never sends** | Application answers, cover letters, referral asks and outreach are drafts you approve. It stops before Submit. |
@@ -147,7 +147,7 @@ The **Agents** button in the rail opens the agent register from anywhere: every 
    below your floor are dropped before any AI is used. A role whose description could not be read never passes the quick review; it is
    marked "JD incomplete" and **Fetch it and review again** retries it.
 2. **Pick.** On **Review**, read the boxes and the full read beside them. Keys: `j`/`k` move, `t` tailor, `e` evaluate, `s` skip,
-   `o` open the posting, `x` pick for a batch.
+   `o` open the posting, `x` pick for a batch. **Change status…** moves a role (for example to applied); **Open full sheet** shows its report, CV, kit, cover letter and history.
 3. **Evaluate.** **Evaluate** writes a full report: requirement-by-requirement match, pay, red flags and a verdict (about 3 minutes).
 4. **Tailor.** **Tailor CV** writes a one-page CV from your resume, fact-checked against it. Three reviewer agents (an ATS parser,
    a recruiter's 6-second scan, a hiring manager) read it, and one automatic revision fixes what they flag. You get a PDF and a Word copy.

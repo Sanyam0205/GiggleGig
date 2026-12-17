@@ -2,6 +2,9 @@
 import { readFileSync } from 'node:fs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+// The posting-date read (retireOldPages) fetches pages directly: no network in tests.
+vi.stubGlobal('fetch', async () => { throw new Error('no network in tests'); });
+
 // The engine's checker, faked: a URL containing "closed" is expired, "wall" is uncertain, anything else is active.
 const seen: string[][] = [];
 vi.mock('../os/engine/run.ts', async (original) => ({

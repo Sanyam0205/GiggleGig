@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { api, ago, useLive, useStream, type MatchRow } from '../api';
 import { useToast } from '../App';
 import { Referral } from '../parts/Referral';
+import { MOVES } from './JobSheet';
 import { Classified, JdText, postedAge, fitOf, isRemote, payOf, placeOf, quickChecks, weightOf, yearsAsked, yearsLabel } from '../parts/Classified';
 import { Eligibility } from '../parts/Notice';
 import { Gates } from '../parts/Gates';
@@ -50,6 +51,7 @@ export function Review({ openId }: { openId?: string }) {
   const tailor = (j: MatchRow) => run(j.report_num ? 'Tailoring the CV: about 6 minutes. It lands under Today when ready.' : 'Evaluating first, then tailoring: about 10 minutes.', () => api.tailor(j.id));
   const evaluate = (j: MatchRow) => run('Evaluating in depth: about 3 minutes.', () => api.evaluate(j.id));
   const skip = (j: MatchRow) => run(`Skipped ${j.company}. It stays under Everything.`, () => api.setStatus(j.id, 'skipped', 'skipped on review'));
+  const move = (j: MatchRow, to: string) => run(`Moved ${j.company} to ${to.replace(/-/g, ' ')}.`, () => api.setStatus(j.id, to, 'set on review'));
   const rescreen = (j: MatchRow) => run('Fetching the full description and reviewing again.', () => api.rescreen(j.id));
 
   // j/k move, t tailor, e evaluate, s skip, o open posting, x pick.
@@ -131,14 +133,14 @@ export function Review({ openId }: { openId?: string }) {
             </div>
           )}
         </div>
-        {current && !phoneRole && <Reader j={current} onTailor={tailor} onEvaluate={evaluate} onSkip={skip} onRescreen={rescreen} />}
+        {current && !phoneRole && <Reader j={current} onTailor={tailor} onEvaluate={evaluate} onSkip={skip} onRescreen={rescreen} onMove={move} />}
       </div>
       {phoneRole && (
         <div className="sheet-wrap phone-read" role="dialog" aria-modal="true" aria-label={phoneRole.title}>
           <a className="scrim" href="#/review" aria-label="Back to the list" />
           <div className="sheet">
             <div className="top"><a className="btn ghost small" href="#/review">Back to the list</a><span className="sp" style={{ flex: 1 }} /></div>
-            <Reader j={phoneRole} onTailor={tailor} onEvaluate={evaluate} onSkip={(j) => { skip(j); window.location.hash = '#/review'; }} onRescreen={rescreen} />
+            <Reader j={phoneRole} onTailor={tailor} onEvaluate={evaluate} onSkip={(j) => { skip(j); window.location.hash = '#/review'; }} onRescreen={rescreen} onMove={move} />
           </div>
         </div>
       )}
@@ -147,8 +149,8 @@ export function Review({ openId }: { openId?: string }) {
 }
 
 /** The full read of one role: the numbers, the checks, why it is here, the whole description and what to do next. */
-function Reader({ j, onTailor, onEvaluate, onSkip, onRescreen }: {
-  j: MatchRow; onTailor: (j: MatchRow) => void; onEvaluate: (j: MatchRow) => void; onSkip: (j: MatchRow) => void; onRescreen: (j: MatchRow) => void;
+function Reader({ j, onTailor, onEvaluate, onSkip, onRescreen, onMove }: {
+  j: MatchRow; onTailor: (j: MatchRow) => void; onEvaluate: (j: MatchRow) => void; onSkip: (j: MatchRow) => void; onRescreen: (j: MatchRow) => void; onMove: (j: MatchRow, to: string) => void;
 }) {
   const [full, setFull] = useState<any>(null);
   const { data: cfg } = useLive(api.config, [], () => false);
@@ -183,10 +185,15 @@ function Reader({ j, onTailor, onEvaluate, onSkip, onRescreen }: {
         <button className="btn frank" onClick={() => onTailor(j)}>{j.report_num ? 'Tailor CV' : 'Evaluate & tailor'}</button>
         {!j.report_num && <button className="btn ghost" onClick={() => onEvaluate(j)}>Evaluate</button>}
         {j.apply_url && <a className="btn ghost" href={j.apply_url} target="_blank" rel="noreferrer">Posting <Icon name="open" size={14} /></a>}
+        <a className="btn ghost" href={`#/review/job/${j.id}`}>Open full sheet</a>
+        <select className="field" value="" onChange={(e) => e.target.value && onMove(j, e.target.value)} aria-label="Move to stage">
+          <option value="">Change status…</option>
+          {MOVES.filter((m) => m !== j.status).map((m) => <option key={m} value={m}>{m.replace(/-/g, ' ')}</option>)}
+        </select>
         <button className="btn reject" onClick={() => onSkip(j)}>Skip</button>
       </div>
       <Referral jobId={j.id} company={j.company} compact />
-      <p className="keys"><kbd>j</kbd><kbd>k</kbd> move · <kbd>t</kbd> tailor · <kbd>e</kbd> evaluate · <kbd>s</kbd> skip · <kbd>o</kbd> posting · <kbd>x</kbd> pick · <a href={`#/review/job/${j.id}`}>History, contacts and notes</a></p>
+      <p className="keys"><kbd>j</kbd><kbd>k</kbd> move · <kbd>t</kbd> tailor · <kbd>e</kbd> evaluate · <kbd>s</kbd> skip · <kbd>o</kbd> posting · <kbd>x</kbd> pick · <a href={`#/review/job/${j.id}`}>Full sheet: report, CV, kit, cover letter, history</a></p>
     </aside>
   );
 }

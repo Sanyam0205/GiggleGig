@@ -23,7 +23,7 @@ You need a Mac or Windows PC, [Node.js](https://nodejs.org) 23.6 or newer, and [
 
 ## Every day
 
-- **Review**: every role worth a look, best fit first. Read the full description and the checks beside it. **Evaluate** writes a full report (requirement by requirement, pay, red flags, a verdict). A role shows "Check eligibility" or "Check language" when the posting asks for something you may not have. A posting that tries to give instructions to the agents is held back until you have read it.
+- **Review**: every role worth a look, best fit first. Read the full description and the checks beside it. **Evaluate** writes a full report (requirement by requirement, pay, red flags, a verdict). **Change status…** moves a role yourself, for example to applied when you applied on your own; **Open full sheet** shows everything about it. A repost whose page shows an old date is skipped for you. A role shows "Check eligibility" or "Check language" when the posting asks for something you may not have. A posting that tries to give instructions to the agents is held back until you have read it.
 - **Tailor CV** writes a one-page CV for that role from your resume. Three reviewers check it and one revision fixes what they flag. It waits on **Today** for your approval, with any warnings (page count, a phrase copied from the posting).
 - **Apply yourself.** Approving opens the apply page. You apply, then press **Mark applied**. GiggleGig keeps an exact copy of the CV, letter and posting you sent.
 - **Cover letter**: on a role, the **Cover letter** tab asks you a few questions, then drafts the letter.

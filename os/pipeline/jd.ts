@@ -45,7 +45,78 @@ function wellfoundJd(html: string, id: string): string | null {
 /** LinkedIn leaves a closed posting up and says so on the page. UNVERIFIED: matched on that wording, not on a live closed page. */
 export const isLinkedInClosed = (html: string) => /no longer accepting applications/i.test(html);
 
-type Row = { id: string; url?: string | null; apply_url?: string | null };
+type Row = { id: string; url?: string | null; apply_url?: string | null; status?: string; posted_at?: string | null };
+
+const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
+const DAY_MS = 86_400_000;
+
+/**
+ * The date a posting page states for itself: its schema.org `datePosted`, else the first "Posted on 10/28/2025", "Posted: Oct 28, 2025",
+ * "Date posted 2025-10-28" or "Posted 3 months ago" in its text. A numeric date that reads both ways (03/04/2025) takes the newer reading,
+ * so a role is never retired on the doubtful one. Returns YYYY-MM-DD, or null.
+ */
+export function statedPosted(html: string, now = Date.now()): string | null {
+  const iso = (t: number) => (Number.isFinite(t) && t <= now + DAY_MS ? new Date(t).toISOString().slice(0, 10) : null);
+  const ld = /"datePosted"\s*:\s*"([^"]+)"/.exec(html)?.[1];
+  if (ld && iso(Date.parse(ld))) return iso(Date.parse(ld));
+  const text = htmlToText(html.replace(/<(script|style)\b[\s\S]*?<\/\1>/gi, ' ')).replace(/\s+/g, ' ');
+  for (const m of text.matchAll(/\b(?:date posted|(?:re)?posted(?:\s+on|\s+date)?)\s*:?\s*(?:\|\s*)?(?=([^|]{1,40}))/gi)) {
+    const d = readDate(m[1].trim().toLowerCase(), now);
+    if (d) return iso(d);
+  }
+  return null;
+}
+
+/** "3 months ago", "2025-10-28", "10/28/2025", "Oct 28, 2025", "28 October 2025" at the start of `s` → epoch ms. */
+function readDate(s: string, now: number): number | null {
+  let r: RegExpExecArray | null;
+  if ((r = /^(\d+)\+?\s*(day|week|month|year)s?\s+ago/.exec(s))) return now - Number(r[1]) * { day: 1, week: 7, month: 30, year: 365 }[r[2] as 'day'] * DAY_MS;
+  if ((r = /^(\d{4})-(\d{1,2})-(\d{1,2})/.exec(s))) return Date.UTC(+r[1], +r[2] - 1, +r[3]);
+  if ((r = /^(\d{1,2})[/.-](\d{1,2})[/.-](\d{2,4})/.exec(s))) {
+    const y = +r[3] < 100 ? 2000 + +r[3] : +r[3];
+    const read = [[+r[1], +r[2]], [+r[2], +r[1]]].filter(([mo, d]) => mo >= 1 && mo <= 12 && d >= 1 && d <= 31).map(([mo, d]) => Date.UTC(y, mo - 1, d)).filter((t) => t <= now + DAY_MS);
+    return read.length ? Math.max(...read) : null;
+  }
+  if ((r = /^([a-z]{3})[a-z]*\.?\s+(\d{1,2})(?:st|nd|rd|th)?,?\s+(\d{4})/.exec(s)) && MONTHS.includes(r[1])) return Date.UTC(+r[3], MONTHS.indexOf(r[1]), +r[2]);
+  if ((r = /^(\d{1,2})(?:st|nd|rd|th)?\s+([a-z]{3})[a-z]*\.?,?\s+(\d{4})/.exec(s)) && MONTHS.includes(r[2])) return Date.UTC(+r[3], MONTHS.indexOf(r[2]), +r[1]);
+  return null;
+}
+
+/** Open roles not yet in a slip: the ones whose posting date is re-read from the page. */
+const AGE_CHECKED = ['sourced', 'shortlisted', 'needs-referral'];
+
+/**
+ * Boards and feeds re-date a reposted role, but its page usually keeps the first date ("Posted on 10/28/2025"). Reads each page once,
+ * stores the older date, and retires the role to `skipped` when the page's date is older than `maxAgeDays`. LinkedIn is not read:
+ * its page shows the date JobSpy already stored. Returns the ids retired.
+ */
+export async function retireOldPages(rows: Row[], log: (s: string) => void, fetchPage = get): Promise<Set<string>> {
+  const cfg = loadSearch();
+  const shut = new Set<string>();
+  const todo = rows.filter((r) => !r.status || AGE_CHECKED.includes(r.status));
+  if (!(cfg.maxAgeDays > 0) || !todo.length) return shut;
+  const cutoff = Date.now() - cfg.maxAgeDays * DAY_MS;
+  const redate = db.prepare('UPDATE jobs SET posted_at = ? WHERE id = ? AND (posted_at IS NULL OR posted_at > ?)');
+  let read = 0;
+  await pool(todo, 5, async (r) => {
+    for (const url of [...new Set([r.apply_url, r.url])].filter((u): u is string => Boolean(u && /^https?:\/\//.test(u) && !/^https?:\/\/([^/?#]*\.)?linkedin\.com([/:?#]|$)/i.test(u)))) {
+      try {
+        const page = await fetchPage(url);
+        const posted = page.text && statedPosted(page.text);
+        if (!posted) continue;
+        read++;
+        redate.run(posted, r.id, posted);
+        if (Date.parse(posted) < cutoff) {
+          shut.add(r.id);
+          setJobStatus(r.id, 'skipped', `posting stale: the posting page says posted ${posted}, over ${cfg.maxAgeDays} days ago`);
+        }
+        return;
+      } catch { /* try the next link */ }
+    }
+  });
+  if (todo.length) log(`Posting dates: ${read}/${todo.length} pages state one · ${shut.size} older than ${cfg.maxAgeDays} days and skipped`);
+  return shut;
+}
 export type Liveness = { url: string; result: 'active' | 'expired' | 'uncertain'; reason: string };
 
 /** Reads check-liveness.mjs output: `<icon> <result> [(api)] <url>`, then an indented reason line when not active. */
@@ -104,15 +175,17 @@ export async function closeExpired(rows: Row[], log: (s: string) => void): Promi
 
 /** The ids still open after a check: run before work the user asked for (Evaluate, Tailor, Approve) on named roles. */
 export async function stillOpen(ids: string[], log: (s: string) => void): Promise<string[]> {
-  const rows = ids.length ? db.prepare(`SELECT id, url, apply_url FROM jobs WHERE id IN (${ids.map(() => '?').join(',')}) AND status IN (${LIVE_CHECKED.map(() => '?').join(',')})`).all(...ids, ...LIVE_CHECKED) as Row[] : [];
+  const rows = ids.length ? db.prepare(`SELECT id, url, apply_url, status FROM jobs WHERE id IN (${ids.map(() => '?').join(',')}) AND status IN (${LIVE_CHECKED.map(() => '?').join(',')})`).all(...ids, ...LIVE_CHECKED) as Row[] : [];
   const shut = await closeExpired(rows, log);
+  for (const id of await retireOldPages(rows.filter((r) => !shut.has(r.id)), log)) shut.add(id);
   return ids.filter((id) => !shut.has(id));
 }
 
 /** Re-check every open, not-yet-applied role. Run by the briefing and by `node os/cli.ts closed`. */
 export async function sweepClosed(log: (s: string) => void = console.log) {
-  const rows = db.prepare(`SELECT id, url, apply_url FROM jobs WHERE status IN (${LIVE_CHECKED.map(() => '?').join(',')})`).all(...LIVE_CHECKED) as Row[];
+  const rows = db.prepare(`SELECT id, url, apply_url, status FROM jobs WHERE status IN (${LIVE_CHECKED.map(() => '?').join(',')})`).all(...LIVE_CHECKED) as Row[];
   const shut = await closeExpired(rows, log);
+  for (const id of await retireOldPages(rows.filter((r) => !shut.has(r.id)), log)) shut.add(id);
   return { checked: rows.length, closed: shut.size };
 }
 
@@ -159,6 +232,8 @@ export async function fillJds(log: (s: string) => void, ids?: string[], limit = 
   };
   // A listing's own description can be full while the role has closed, so check before spending a review on it.
   const shut = await closeExpired(rows.filter((j) => j.status === 'sourced'), log);
+  // shortcut: a page read here may be read again below for its description; merge the two reads if scouts get slow.
+  for (const id of await retireOldPages(rows.filter((j) => j.status === 'sourced' && !shut.has(j.id)), log)) shut.add(id);
   const need = rows.filter((j) => {
     if (shut.has(j.id)) return false;
     if ((j.description?.length ?? 0) >= FULL_JD) { mark.run('full', 'listing', j.id); return false; }

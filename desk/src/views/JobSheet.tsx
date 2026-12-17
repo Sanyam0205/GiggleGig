@@ -14,7 +14,7 @@ import { placeOf } from '../parts/Classified';
 import { platformName } from '../parts/platform';
 import { agentName } from '../parts/DispatchLog';
 
-const MOVES = ['shortlisted', 'needs-referral', 'applied', 'referral-pending', 'referred', 'interviewing', 'offer', 'accepted', 'rejected', 'withdrawn', 'skipped'];
+export const MOVES = ['shortlisted', 'needs-referral', 'applied', 'referral-pending', 'referred', 'interviewing', 'offer', 'accepted', 'rejected', 'withdrawn', 'skipped'];
 const DIMS: [string, string][] = [['stack', 'Stack'], ['level', 'Level'], ['domain', 'Domain'], ['company', 'Company'], ['logistics', 'Logistics']];
 const LOCKED = ['tailoring', 'approved', 'applied', 'interviewing', 'offer', 'accepted'];
 

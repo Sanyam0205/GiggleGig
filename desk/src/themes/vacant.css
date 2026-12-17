@@ -206,7 +206,7 @@ textarea.msg.short { min-height: 64px; font-size: 14px; }
 .reader .jd p.lede { font-weight: 700; }
 .reader .jd p.li { padding-left: 14px; position: relative; margin-top: 0.25em; }
 .reader .jd p.li::before { content: ''; position: absolute; left: 2px; top: 0.62em; width: 5px; height: 5px; background: var(--ink); }
-.reader .acts { display: flex; gap: 6px; flex-wrap: nowrap; margin-top: 14px; position: sticky; bottom: -18px; background: var(--paper); padding: 10px 0 2px; border-top: 1px solid var(--rule); }
+.reader .acts { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 14px; position: sticky; bottom: -18px; background: var(--paper); padding: 10px 0 2px; border-top: 1px solid var(--rule); }
 .keys { font-size: 12.5px; color: var(--ink-3); margin-top: 8px; line-height: 1.8; }
 .keys a { color: var(--ink-2); margin-left: 4px; }
 .reader .acts .btn { white-space: nowrap; }
