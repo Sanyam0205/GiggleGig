@@ -2,9 +2,9 @@
 import { execFileSync } from 'node:child_process';
 import { expect, it } from 'vitest';
 
-it('no file in the repo names an upstream project, in its content or its path', () => {
+it('no file in the repo names an upstream project or its author, in its content or its path', () => {
   // Built from parts so this file does not match itself.
-  const names = [['career', 'ops'].join('[-_ ]?'), ['ai', 'job', 'search'].join('-')].join('|');
+  const names = [['career', 'ops'].join('[-_ ]?'), ['ai', 'job', 'search'].join('-'), ['santi', 'fer'].join(''), ['Valder', 'rama'].join(''), ['8pRp', 'HETxa4'].join('')].join('|');
   let content = '';
   try {
     content = execFileSync('git', ['grep', '-IilE', '--untracked', names, '--', '.', ':!LICENSES'], { encoding: 'utf8' });

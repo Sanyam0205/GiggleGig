@@ -41,8 +41,6 @@
  *      node rejection-latency.mjs --file path/to/active-interviews.md
  *      node rejection-latency.mjs --tracker path/to/applications.md
  *      node rejection-latency.mjs --self-test
- *
- * Issue #2013 — github.com/example/gigglegig-engine
  */
 
 import { readFileSync, existsSync } from 'fs';

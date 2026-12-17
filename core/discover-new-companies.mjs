@@ -26,8 +26,6 @@
  * company-history.mjs also reads scan-history.tsv, but it is read-only and
  * renders per-company evidence cards; it never emits a discover-ats input, so
  * the two are complementary rather than overlapping.
- *
- * Issue #4181 — github.com/example/gigglegig-engine
  */
 
 import { readFileSync, writeFileSync, existsSync } from 'node:fs';

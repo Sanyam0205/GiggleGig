@@ -29,8 +29,6 @@
  *      echo "..." | node invite-match.mjs --summary
  *      node invite-match.mjs --apply [--id N]      (rejection-classified matches only; advances status to Rejected)
  *      node invite-match.mjs --self-test
- *
- * Issue #1495, #2098 — github.com/example/gigglegig-engine
  */
 
 import { readFileSync, existsSync } from 'fs';
@@ -403,7 +401,7 @@ export function extractReqId(text) {
 // single-link Alex match, but Alex is itself multi-modal in practice — it
 // also sells a "Coordinator" product that schedules and sends calendar
 // invites for human-conducted rounds, so an alex.com link can legitimately
-// appear on an invite to a human interview (#2676 review, santifer). When a
+// appear on an invite to a human interview. When a
 // human-platform link (Zoom, Teams, etc.) is also present and wins the scan,
 // the match resolves to that human platform and this flag is `false` for
 // that invite, even though alex.com appears somewhere in the text. HireVue
@@ -490,8 +488,7 @@ export function extractPlatform(text) {
  */
 export function isAIInterviewerPlatform(text) {
   if (!text) return false;
-  // Must use the SAME first-match iteration as extractPlatform() (#2676
-  // review, santifer): scanning independently for any AI-flagged pattern
+  // Must use the SAME first-match iteration as extractPlatform(): scanning independently for any AI-flagged pattern
   // anywhere in the text — regardless of which platform extractPlatform()
   // actually resolves to — let a body containing both a human-platform link
   // (Zoom, Teams) AND an alex.com link flag as AI even though the platform

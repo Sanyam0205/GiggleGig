@@ -32,8 +32,6 @@
  * Run: node contact-lookup.mjs --company "Acme"            (JSON to stdout)
  *      node contact-lookup.mjs --company "Acme" --summary  (human-readable)
  *      node contact-lookup.mjs --self-test
- *
- * Issue #4691 — github.com/example/gigglegig-engine
  */
 
 import { readFileSync, existsSync } from 'fs';

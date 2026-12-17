@@ -46,8 +46,6 @@
  *      node check-table-freshness.mjs --max-age-months 6 (override review threshold)
  *      node check-table-freshness.mjs --today 2026-10-02 (deterministic date for tests)
  *      node check-table-freshness.mjs --self-test
- *
- * Issue #2036 — github.com/example/gigglegig-engine
  */
 
 import { readFileSync, readdirSync, existsSync } from 'fs';

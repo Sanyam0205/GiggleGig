@@ -45,8 +45,8 @@
  *     ambiguous match, or an unreadable/unparseable tracker) — a soft
  *     `jd-archive-review-due` finding, same severity shape as
  *     check-table-freshness.mjs's `review-due`: visible, never blocking CI.
- *     santifer's ruling explicitly rejected a report-age/creation-date
- *     cutoff here — the risk this validator exists for (a posting dying
+ *     A report-age/creation-date
+ *     cutoff was explicitly rejected here — the risk this validator exists for (a posting dying
  *     before the JD is needed again) tracks whether the APPLICATION is
  *     still live, not when the REPORT was written, so an old-but-live row
  *     gets the same soft-warning treatment as a report written yesterday.
@@ -69,8 +69,6 @@
  * Exit codes: 1 if any hard `missing-jd-archive` finding, 0 otherwise —
  * `jd-archive-review-due` alone never fails the run (matches
  * check-table-freshness.mjs's `review-due`).
- *
- * Issue #2789 — github.com/santifer/gigglegig-engine
  */
 
 import { readFileSync, readdirSync, existsSync, mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'fs';
@@ -92,8 +90,7 @@ const DEFAULT_JDS_DIR = join(DATA_ROOT, 'jds');
 const DEFAULT_TRACKER_PATH = resolveTrackerPath(DATA_ROOT);
 const STATES_FILE = join(GG_ENGINE, 'templates/states.yml');
 
-// The retroactive-enforcement terminal set (PR #2791, santifer 2026-08-17:
-// "build the state-based split you described" — Schlaflied 2026-08-16).
+// The retroactive-enforcement terminal set.
 // Confirmed against templates/states.yml's own canonical labels. "Offer" is
 // deliberately EXCLUDED even though states.yml marks it `terminal: true` for
 // lifecycle-ordering purposes (tracker-sync-check.mjs) — an offer in hand is
@@ -336,8 +333,7 @@ export function hasEmbeddedJdArchive(content) {
  * enforcement," NOT "treat every report as live." A report number simply
  * absent from the returned map (no linking row, or 2+ rows linking it) is
  * the fail-soft case instead: the caller treats a missing map entry as
- * 'live', matching santifer's "a row the join can't resolve gets the
- * warning, not an error" instruction.
+ * 'live': a row the join can't resolve gets the warning, not an error.
  *
  * @param {string|null} trackerPath - Path to applications.md, or null/absent to skip the join.
  * @param {string} statesPath - Path to templates/states.yml.

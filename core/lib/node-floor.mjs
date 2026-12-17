@@ -10,9 +10,7 @@
 // Node 18 and 20 are past end of life, and nothing in CI ran either of them, so
 // the old ">= 18" floor promised compatibility no one was checking.
 //
-// package.json `engines` (NODE_ENGINES), scaffolder/package.json `engines`, and
-// the CI floor job in .github/workflows/test.yml carry the same numbers;
-// tests/node-floor.test.mjs fails if any of them drifts from these.
+// package.json `engines` (NODE_ENGINES) carries the same numbers.
 
 export const NODE_MIN = '22.13.0';
 

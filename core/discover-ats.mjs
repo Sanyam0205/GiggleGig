@@ -27,8 +27,6 @@
  *
  * Probing hits live third-party APIs, so honor GG_ENGINE_PORTALS to point at a
  * scratch portals file during tests/experiments.
- *
- * Issue #1864 — github.com/example/gigglegig-engine
  */
 
 import { readFileSync, existsSync, writeFileSync } from 'fs';

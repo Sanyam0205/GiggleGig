@@ -5031,7 +5031,6 @@ async function main() {
   registerRunFailureSnapshot(null);
 
   console.log(`\n→ Run /engine pipeline to evaluate new offers.`);
-  console.log('→ Share results and get help: https://discord.gg/8pRpHETxa4');
 
   if (jsonMode) {
     const filtered = totalFilteredTitle + totalFilteredDeclaredField + totalFilteredTier + totalFilteredLocation

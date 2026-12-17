@@ -58,8 +58,6 @@
  *      node negotiation-roi.mjs --wage 45 --frequency weekly     (supply missing inputs)
  *      node negotiation-roi.mjs --wage 45 --occurrences 52       (direct annual count)
  *      node negotiation-roi.mjs --self-test
- *
- * Issue #2949 — github.com/example/gigglegig-engine
  */
 
 import { readFileSync, existsSync } from 'fs';

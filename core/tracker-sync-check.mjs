@@ -48,8 +48,6 @@
  *      node tracker-sync-check.mjs --apps-file path/to/applications.md
  *      node tracker-sync-check.mjs --interviews-file path/to/active-interviews.md
  *      node tracker-sync-check.mjs --self-test
- *
- * Issue #1504 — github.com/example/gigglegig-engine
  */
 
 import { readFileSync, existsSync } from 'fs';

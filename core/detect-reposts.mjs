@@ -52,8 +52,6 @@
  *      node detect-reposts.mjs --min-span 7 (override 1-day minimum span)
  *      node detect-reposts.mjs --self-test
  *      node detect-reposts.mjs --help
- *
- * Issue #1205 — github.com/example/gigglegig-engine
  */
 
 import { readFileSync, existsSync, writeFileSync, mkdtempSync, rmSync } from 'fs';

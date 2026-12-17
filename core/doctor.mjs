@@ -17,7 +17,7 @@ import { getGigEngineRoot, getProfilePath, hasProfileOverride } from './path-res
 import { parseConfigByExtension } from './jsonc-parse.mjs';
 import { validateFlags, flagValue } from './lib/cli-flags.mjs';
 import { geminiNodeFloor } from './lib/gemini-node-floor.mjs';
-import { SKILL_ENTRYPOINTS } from './scaffolder/bin/skill-entrypoints.mjs';
+import { SKILL_ENTRYPOINTS } from './lib/skill-entrypoints.mjs';
 import { nodeFloor } from './lib/node-floor.mjs';
 import { classifyChromiumLaunchError } from './lib/chromium-launch-error.mjs';
 import { findExperienceSections, parseCompanyHeading, EXPERIENCE_HEADING_NAMES } from './lib/cv-markdown.mjs';
@@ -336,7 +336,7 @@ const quotePowerShell = (v) => `'${v.replace(/['\u2018\u2019\u201A\u201B]/g, (c)
 const quoteCmd = (v) => `"${v}"`;
 
 function repairCommands(root) {
-  const mod = join(root, 'scaffolder', 'bin', 'skill-entrypoints.mjs');
+  const mod = join(root, 'lib', 'skill-entrypoints.mjs');
   const updater = join(root, 'update-system.mjs');
   const forms = (quote) => ({
     materialize: `node -e ${quote(MATERIALIZE_SCRIPT)} ${quote(mod)} ${quote(root)}`,
@@ -1240,7 +1240,6 @@ async function main() {
       console.log(`Result: All checks passed${warnNote}. You're ready to go! Open your AI CLI in this folder (${CLI_NAMES}) to start.`);
     }
     console.log('');
-    console.log('Join the community: https://discord.gg/8pRpHETxa4');
     console.log('Read the manifesto: `npm run manifesto` — a new way of job searching is taking shape, and you are now part of it.');
     process.exit(0);
   }

@@ -633,8 +633,7 @@ export function getCompanyCard(result, companyName, aggregators) {
 // window shipped in #1712; per #2787 we standardize on the one window this
 // script already has tested rather than adding a second, undocumented cutoff.
 //
-// Schema v1 (verbatim from RFC #1506, ratified 2026-07-16 — full 10-field
-// shape, per @Schlaflied's converged-schema comment that @santifer ratified):
+// Schema v1 (full 10-field shape):
 //   { schemaVersion: 1, companyKey, region, signalType: 'no-response-friction',
 //     detail: null, severity: 'single'|'pattern'|null,
 //     sourceDetector: 'company-history', sourceHash: 'sha256:...',

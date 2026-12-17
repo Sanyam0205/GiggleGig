@@ -1,4 +1,4 @@
-// Shared CLI skill entrypoint bootstrap — used by npx init and update-system.
+// Shared CLI skill entrypoint bootstrap, used by doctor.mjs.
 // Ensures every supported CLI gets .*/skills/gigglegig-engine/SKILL.md even when the
 // cloned release predates a CLI (e.g. Grok on v1.13.0). Materializes pointer
 // files to canonical content on filesystems without symlink support.

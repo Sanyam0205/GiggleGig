@@ -494,7 +494,6 @@ export const SYSTEM_PATHS = [
   'cv-sections-core.mjs',
   'cv-templates.mjs',
   'playwright.cv.config.mjs',
-  'scaffolder/',
   'Dockerfile',
   'docker-compose.yml',
   '.dockerignore',
