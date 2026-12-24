@@ -6,7 +6,9 @@
 
 [What it does](#what-it-does) · [Quick start](#quick-start) · [User guide](GUIDE.md) · [Security and privacy](#security-and-privacy)
 
-<img src=".github/assets/demo.webp" alt="The Jobs screen, then a job turned down with a reason, a job opened, the Applied screen and Settings. Jobs is a short list of roles, each with its fit, company, place, pay and reason, and three buttons: Apply, Tailor CV, Not for me" width="880">
+<img src=".github/assets/demo.webp" alt="GiggleGig with sample data: a job is turned down with a reason, another is opened, a tailored CV and its three reviews are read, a job is marked as applied, then the Applied and Settings screens" width="880">
+
+<sub>Sample data. [Watch the video](https://itsamesanyam.netlify.app/projects/gigglegig.mp4)</sub>
 
 <br>
 
