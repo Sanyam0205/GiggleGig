@@ -12,7 +12,7 @@
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset=".github/assets/stack-dark.svg">
-  <img src=".github/assets/stack-light.svg" alt="Built with TypeScript, Node.js, React, Vite, SQLite, Python, Claude Code and Vitest" width="700">
+  <img src=".github/assets/stack-light.svg" alt="Built with TypeScript, Node.js, React, Vite, SQLite, Python and Vitest" width="700">
 </picture>
 
 </div>
