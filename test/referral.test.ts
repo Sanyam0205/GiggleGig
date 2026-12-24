@@ -42,4 +42,10 @@ describe('referral desk', () => {
   it('rejects a non-LinkedIn profile link', () => {
     expect(() => logReferralAsk(mk(), { name: 'Priya Rao', linkedin: 'https://evil.test/in/priya' })).toThrow(/linkedin/i);
   });
+
+  it('a job that has ended is never written as the current one', () => {
+    const d = referralDraft({ company: 'Acme Corp', title: 'Backend Engineer' }, 'Priya', { name: 'A B', title: 'Engineer', employer: 'Foo', since: 'Jul 2025', ended: 'Nov 2026' });
+    expect(d.ask).toContain('until Nov 2026 Engineer at Foo');
+    expect(d.ask).not.toContain('since');
+  });
 });

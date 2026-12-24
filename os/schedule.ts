@@ -23,9 +23,9 @@ export function jobs(fastlaneMinutes = 90): Job[] {
   ];
 }
 
-/** What the desk's Search button does (scan + quick review), at the times of day the user picked. */
+/** The hands-off round (os/pipeline/auto.ts), at the times of day the user picked. */
 export function searchJob(times: string[]): Job {
-  return { label: 'os.gigglegig.search', args: ['scout', '--score'], when: { calendar: times.map((t) => ({ Hour: Number(t.slice(0, 2)), Minute: Number(t.slice(3)) })) } };
+  return { label: 'os.gigglegig.search', args: ['auto'], when: { calendar: times.map((t) => ({ Hour: Number(t.slice(0, 2)), Minute: Number(t.slice(3)) })) } };
 }
 
 /** Installs or, with no times, removes the daily search. It touches that one job only, never the other five. */

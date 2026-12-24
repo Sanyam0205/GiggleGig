@@ -22,7 +22,7 @@ export function Referral({ jobId, company, compact = false }: { jobId: string; c
     setBusy(true);
     try {
       await api.referralLog(jobId, { name, linkedin: li || undefined, body });
-      toast('Queued on Today as a referral ask. Send it from LinkedIn, then mark it sent: nudges are scheduled for day 4 and 9.');
+      toast('Queued under Applied as a referral ask. Send it from LinkedIn, then mark it sent: nudges are scheduled for day 4 and 9.');
       setName(''); setLi(''); load();
     } catch (e: any) { toast(e.message, true); }
     setBusy(false);

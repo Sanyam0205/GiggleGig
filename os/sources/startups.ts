@@ -2,6 +2,7 @@
 // Each returns a location string the ingest gate can judge ("Remote, Canada", "Worldwide", "Remote, Europe").
 import { expandCountryCodes } from '../locale.ts';
 import type { SearchConfig } from '../config.ts';
+import { fetchArc, fetchHirist } from './curated.ts';
 import { htmlToText, toIso, type Log, type RawJob } from './types.ts';
 
 const BROWSER = { 'user-agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36', accept: 'text/html,application/json,application/rss+xml' };
@@ -141,18 +142,23 @@ export async function fetchWeWorkRemotely(_cfg: SearchConfig, log: Log): Promise
   });
 }
 
+/** Instahyre's public listing pages ("Company - Title", then its cities). The posting page itself states the years and the text. */
+export function instahyreRows(html: string): RawJob[] {
+  return [...html.matchAll(/<a href="(https:\/\/www\.instahyre\.com\/job-\d+[^"]*)"[^>]*>([\s\S]*?)<\/a>\s*,?\s*([^<]*)/g)].map((m): RawJob | null => {
+    const [company, ...title] = htmlToText(m[2]).split(' - ');
+    if (!title.length) return null;
+    const location = htmlToText(m[3]).replace(/\s*,\s*/g, ', ').trim();
+    const remote = /work from home|remote/i.test(location);
+    return { source: 'instahyre', company: company.trim(), title: title.join(' - ').trim(), location: location || undefined, remote, workMode: remote ? 'remote' : undefined, url: m[1], applyUrl: m[1] };
+  }).filter(Boolean) as RawJob[];
+}
+
 export async function fetchInstahyre(cfg: SearchConfig, log: Log): Promise<RawJob[]> {
-  // The board mixes office and remote roles and has no working remote filter, so several pages are read and narrowed here.
-  // The board answers about 20 requests per run before 429, so every skill's first page is read before any skill's second.
-  const urls = [0, 20, 40, 60, 80].flatMap((offset) => cfg.sources.startups.skills.map((skill) => `${skill}|${offset}`));
-  return eachPage('Instahyre', urls, log, async (key) => {
-    const [skill, offset] = key.split('|');
-    const d = JSON.parse(await page(`https://www.instahyre.com/api/v1/job_search?skills=${encodeURIComponent(skill)}&isLandingPage=true&limit=20&offset=${offset}`));
-    return (d.objects ?? []).map((j: any): RawJob => ({
-      source: 'instahyre', company: j.employer?.company_name ?? 'Unknown', title: j.candidate_title ?? j.title,
-      location: j.locations, remote: /work from home|remote/i.test(j.locations ?? ''), url: j.public_url, applyUrl: j.public_url,
-      description: [j.employer?.company_tagline, j.employer?.instahyre_note, list(j.keywords).length && `Skills: ${list(j.keywords).join(', ')}`, j.employer?.employee_count && `Employees: ${j.employer.employee_count}`].filter(Boolean).join('\n\n'),
-    }));
+  const urls = [1, 2].flatMap((n) => (cfg.sources.instahyrePages ?? []).map((slug) => `https://www.instahyre.com/${slug}-jobs/?page=${n}`));
+  return eachPage('Instahyre', urls, log, async (url) => {
+    const rows = instahyreRows(await page(url));
+    if (!rows.length) throw new Error('no jobs on the page (it may have changed)');
+    return rows;
   });
 }
 
@@ -191,5 +197,6 @@ export async function fetchYCombinator(cfg: SearchConfig, log: Log): Promise<Raw
 
 export const STARTUP_BOARDS: Record<string, (cfg: SearchConfig, log: Log) => Promise<RawJob[]>> = {
   wellfound: fetchWellfound, ycombinator: fetchYCombinator, cutshort: fetchCutshort, instahyre: fetchInstahyre,
+  hirist: (cfg, log) => fetchHirist(cfg, log), arc: (cfg, log) => fetchArc(cfg, log),
   himalayas: fetchHimalayas, remoterocketship: fetchRemoteRocketship, weworkremotely: fetchWeWorkRemotely,
 };

@@ -3,7 +3,7 @@
 import { db } from './db.ts';
 import { normCompany } from './pipeline/ingest.ts';
 
-function parseCsv(text: string): string[][] {
+export function parseCsv(text: string): string[][] {
   const rows: string[][] = [];
   let row: string[] = [], cell = '', quoted = false;
   for (let i = 0; i < text.length; i++) {

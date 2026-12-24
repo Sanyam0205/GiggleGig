@@ -57,7 +57,7 @@ def main():
                     "title": clean(row.get("title")),
                     "location": clean(row.get("location")),
                     # LinkedIn honours the remote filter but rarely labels the row; other sites label it themselves.
-                    "remote": bool(clean(row.get("is_remote"))) or (remote_only and row.get("site") == "linkedin"),
+                    "remote": bool(clean(row.get("is_remote"))),
                     "url": clean(row.get("job_url")),
                     "applyUrl": clean(row.get("job_url_direct")) or clean(row.get("job_url")),
                     "description": clean(row.get("description")),

@@ -1,3 +1,4 @@
+import './start-check.ts';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { candidateState, db, setJobStatus } from './db.ts';
@@ -6,6 +7,7 @@ import { promoteDue, tailor } from './pipeline/tailor.ts';
 import { syncInterviews } from './pipeline/calendar.ts';
 import { engineScore } from './engine/index.ts';
 import { housekeeping, syncFromTracker } from './engine/sync.ts';
+import { SET_ASIDE_NOTE } from './pipeline/ingest.ts';
 import { postingFlag } from './pipeline/posting-guard.ts';
 import {
   addContact, addManualJob, addQueue, findJobs, getJob, jobDir, markTailored, pipelineCounts, retro, saveFit, STAGES, weakSpots, writeJd,
@@ -46,6 +48,17 @@ const commands: Record<string, { help: string; run: () => unknown | Promise<unkn
       return { followUpsDue: promoteDue(), failed };
     },
   },
+  auto: { help: 'auto — one hands-off round: search, review, confirm open, prepare CVs for the best, follow-ups', run: async () => (await import('./pipeline/auto.ts')).auto() },
+  'clean-start': {
+    help: 'clean-start — back up, then set aside every open role that is not in progress, so the list starts fresh',
+    run: async () => {
+      (await import('./backup.ts')).backup('before-clean-start');
+      const ids = (db.prepare(`SELECT id FROM jobs WHERE status IN ('sourced','shortlisted','needs-referral')`).all() as { id: string }[]).map((r) => r.id);
+      for (const id of ids) setJobStatus(id, 'skipped', SET_ASIDE_NOTE);
+      return { setAside: ids.length };
+    },
+  },
+  'import-applied': { help: 'import-applied <csv> — applications made elsewhere (company, role, platform, applied_on, status), so they are never offered again', run: async () => (await import('./store.ts')).importApplied(readFileSync(args[0], 'utf8')) },
   calendar: { help: 'calendar — find interviews on Google Calendar and prep the next 48 h', run: () => syncInterviews() },
   followups: { help: 'followups — release scheduled follow-ups that are due', run: () => ({ released: promoteDue() }) },
   schedule: {
@@ -56,7 +69,10 @@ const commands: Record<string, { help: string; run: () => unknown | Promise<unkn
   scout: {
     help: 'scout [ats jobspy jsearch adzuna jooble startups remoteok remotive hackernews gmail firecrawl firecrawlApi atsSearch rendered browser web] [--score] — find roles; --score also triages them; browser runs only when named',
     run: async () => {
-      if (has('score')) return (await import('./pipeline/search.ts')).search(args);
+      // A schedule installed before December 2026 still calls this; it now gets the whole hands-off round.
+      const scored = has('score');
+      if (scored && process.env.GIGGLEGIG_SCHEDULED && !args.length) return (await import('./pipeline/auto.ts')).auto();
+      if (scored) return (await import('./pipeline/search.ts')).search(args);
       return scout(args);
     },
   },
@@ -329,7 +345,7 @@ const commands: Record<string, { help: string; run: () => unknown | Promise<unkn
 };
 
 // Nothing searches, scores or tailors while there is no finished candidate profile to measure it against.
-const NEEDS_CANDIDATE = new Set(['fill', 'briefing', 'scout', 'score', 'triage', 'evaluate', 'tailor', 'fastlane', 'company', 'discover', 'mode', 'calendar', 'inbox', 'watch']);
+const NEEDS_CANDIDATE = new Set(['fill', 'auto', 'briefing', 'scout', 'score', 'triage', 'evaluate', 'tailor', 'fastlane', 'company', 'discover', 'mode', 'calendar', 'inbox', 'watch']);
 const entry = commands[cmd];
 const candidate = candidateState();
 if (entry && NEEDS_CANDIDATE.has(cmd) && candidate.state !== 'ready') {

@@ -53,7 +53,7 @@ describe('company discovery', () => {
   it('starts a fresh sweep, resumes an unfinished one, and imports what it found', async () => {
     rmSync(CHECKPOINT, { force: true });
     mkdirSync(dirname(ENGINE_FILES.pipeline), { recursive: true });
-    writeFileSync(ENGINE_FILES.pipeline, '- [ ] https://boards.example.test/9 | Gamma | Backend Engineer | Remote | posted: 2026-12-10\n');
+    writeFileSync(ENGINE_FILES.pipeline, `- [ ] https://boards.example.test/9 | Gamma | Backend Engineer | Remote | posted: ${new Date().toISOString().slice(0, 10)}\n`);
     expect(await sweepAts(() => {})).toMatchObject({ inserted: 1 });
     expect(calls.at(-1)!.args).toEqual(['--since', '3']);
     mkdirSync(dirname(CHECKPOINT), { recursive: true });

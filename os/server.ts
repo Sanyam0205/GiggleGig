@@ -37,6 +37,7 @@ import { bucketFor } from './engine/reports.ts';
 import { engineScript } from './engine/run.ts';
 import { purgeQuarantine, quarantined, resetCandidateWorkspace, resetProfile } from './reset.ts';
 import { backup, exportApplications, listBackups } from './backup.ts';
+import { autoDue, autoSettings, autoStatus, declineNote, feedIds, signedInAgain, signInProblem } from './pipeline/auto.ts';
 
 const MIME: Record<string, string> = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json',
@@ -89,7 +90,7 @@ const running = new Map<string, number>();
 function startPipeline(cmd: string, args: string[] = [], key = args.length ? `${cmd}:${args.join(',')}` : cmd) {
   if (running.has(key)) return { already: true };
   const blocked = blockedBy();
-  if (blocked && cmd !== 'restore-profile') throw new Error(`${blocked}. Nothing was started.`);
+  if (blocked && cmd !== 'restore-profile' && cmd !== 'auto') throw new Error(`${blocked}. Nothing was started.`);
   // Own process group, so Stop can end the pipeline and every agent it spawned in one signal.
   const child = spawn(process.execPath, [join(ROOT, 'os/cli.ts'), cmd, ...args], { cwd: ROOT, stdio: 'ignore', env: process.env, ...detached });
   running.set(key, child.pid ?? 0);
@@ -126,7 +127,13 @@ const PLATFORMS: { key: string; group: string; name: string; prefix: string; how
   { key: 'wellfound', group: 'startups', name: 'Wellfound', prefix: 'wellfound', how: 'Startup jobs, public listing pages' },
   { key: 'ycombinator', group: 'startups', name: 'Y Combinator', prefix: 'ycombinator', how: 'YC startup jobs, public listing pages' },
   { key: 'cutshort', group: 'startups', name: 'Cutshort', prefix: 'cutshort', how: 'Startup jobs (India), public listing pages' },
-  { key: 'instahyre', group: 'startups', name: 'Instahyre', prefix: 'instahyre', how: 'Startup and product jobs (India), public listing API' },
+  { key: 'instahyre', group: 'startups', name: 'Instahyre', prefix: 'instahyre', how: 'Startup and product jobs (India), public listing pages' },
+  { key: 'hirist', group: 'startups', name: 'Hirist', prefix: 'hirist', how: 'Tech jobs (India), asked only for your years of experience' },
+  { key: 'arc', group: 'startups', name: 'Arc.dev', prefix: 'arc', how: 'Remote jobs, only those open to your country' },
+  { key: 'accel', group: 'startups', name: 'Accel startups', prefix: 'accel', how: 'Jobs at companies Accel invested in' },
+  { key: 'antler', group: 'startups', name: 'Antler startups', prefix: 'antler', how: 'Jobs at companies Antler invested in' },
+  { key: 'peakxv', group: 'startups', name: 'Peak XV startups', prefix: 'peakxv', how: 'Jobs at companies Peak XV invested in' },
+  { key: 'lightspeed', group: 'startups', name: 'Lightspeed startups', prefix: 'lightspeed', how: 'Jobs at companies Lightspeed invested in' },
   { key: 'himalayas', group: 'startups', name: 'Himalayas', prefix: 'himalayas', how: 'Remote jobs by country, public API' },
   { key: 'remoterocketship', group: 'startups', name: 'RemoteRocketship', prefix: 'remoterocketship', how: 'Remote jobs by country, public listing pages' },
   { key: 'weworkremotely', group: 'startups', name: 'We Work Remotely', prefix: 'weworkremotely', how: 'Remote jobs, public RSS feeds' },
@@ -149,7 +156,7 @@ const GROUP_ENABLED = (cfg: ReturnType<typeof loadSearch>, group: string) => ({
 
 // Spawning Claude Code to ask about its sign-in takes a second, so the answer is kept for five minutes.
 let signIn: { at: number; ok: boolean; detail: string } | null = null;
-/** The first-run list on Today: what must be true before the first search. */
+/** The first-run list on Jobs: what must be true before the first search. */
 export function setupSteps(fresh = false) {
   if (fresh || !signIn || Date.now() - signIn.at > 5 * 60_000) {
     let bin: string | null = null;
@@ -163,7 +170,7 @@ export function setupSteps(fresh = false) {
     { key: 'claude', done: signIn.ok, detail: signIn.detail },
     { key: 'resume', done: cand.state === 'ready', detail: cand.state === 'intake' ? 'building your profile' : cand.state === 'failed' ? `the last upload failed: ${cand.error ?? ''}` : cand.state === 'ready' ? 'profile ready' : 'no resume yet' },
     { key: 'facts', done: cand.state === 'ready' && gaps.length === 0, detail: gaps.map((g) => g.key).join(', ') },
-    { key: 'search', done: Boolean(db.prepare(`SELECT 1 FROM runs WHERE agent = 'scout' LIMIT 1`).get()), detail: '' },
+    { key: 'search', done: Boolean(db.prepare('SELECT 1 FROM jobs LIMIT 1').get()), detail: '' },
   ];
   return { steps, done: steps.every((s) => s.done) };
 }
@@ -236,6 +243,7 @@ export function sourcesReport() {
     agentRuns,
     automation: cfg.automation,
     thresholds: cfg.thresholds,
+    blockedSites: cfg.blockedSites ?? [],
     running: [...running.keys()],
   };
 }
@@ -418,7 +426,7 @@ export function today() {
         return { ...decorate(j), warm: warm.get(normCompany(j.company)) ?? 0 };
       });
     })(),
-    // Applied, and nothing has happened since: offered for closing on Today. "Still waiting" writes a history row, which restarts the 60 days.
+    // Applied, and nothing has happened since: offered for closing under Applied. "Still waiting" writes a history row, which restarts the 60 days.
     quiet: db.prepare(`SELECT id, company, title, status, last FROM (
         SELECT j.id, j.company, j.title, j.status, COALESCE((SELECT MAX(ts) FROM job_history h WHERE h.job_id = j.id), j.updated_at) last
         FROM jobs j WHERE j.status IN ('applied', 'referred')) WHERE last < datetime('now', '-60 days') ORDER BY last LIMIT 20`).all(),
@@ -435,7 +443,7 @@ export function today() {
  */
 /** Roles that were applied to at some point, whatever happened after. */
 const APPLIED_EVER = ['applied', 'referred', 'interviewing', 'offer', 'accepted', 'rejected', 'withdrawn'];
-/** Other roles at the same company the user already applied to, so Review can say so before they apply twice. */
+/** Other roles at the same company the user already applied to, so the desk can say so before they apply twice. */
 export function appliedHere(j: { id: string; company: string }) {
   const key = normCompany(j.company);
   return (db.prepare(`SELECT id, company, title, status FROM jobs WHERE status IN (${APPLIED_EVER.map(() => '?').join(',')})`).all(...APPLIED_EVER) as { id: string; company: string; title: string; status: string }[])
@@ -524,9 +532,72 @@ function serveFile(res: ServerResponse, path: string) {
   createReadStream(path).pipe(res);
 }
 
+const FEED_COLS = `id, company, title, location, remote, work_mode, exp_min, status, fit_score, fit, source, sources, first_seen, posted_at, updated_at, apply_url, url,
+  salary_min, salary_max, currency, report_num, score5, decision, confidence, legitimacy, archetype, summary, triage, engine_status, jd_status, jd_source, deadline, live_at, live_state`;
+
+// Asking Claude Code about its sign-in takes about a second and blocks: once every five minutes is enough.
+let signInSeen: { at: number; problem: string | null } | null = null;
+function signInNow() {
+  if (!signInSeen || Date.now() - signInSeen.at > 5 * 60_000) signInSeen = { at: Date.now(), problem: signInProblem() };
+  return signInSeen.problem;
+}
+
+/** The Jobs screen: today's short list, the maybes under it, and one line on what the app is doing. */
+export function feed() {
+  const { today, maybe, ...counts } = feedIds();
+  const rows = (ids: string[]) => {
+    const got = new Map((db.prepare(`SELECT ${FEED_COLS} FROM jobs WHERE id IN (SELECT value FROM json_each(?))`).all(JSON.stringify(ids)) as any[]).map((j) => [j.id, j]));
+    const slip = db.prepare(`SELECT id, status FROM queue WHERE kind = 'application' AND job_id = ? AND status IN ('pending','approved') ORDER BY id DESC LIMIT 1`);
+    return ids.map((id) => ({ ...decorate(got.get(id)), slip: slip.get(id) ?? null }));
+  };
+  const scout = db.prepare(`SELECT status, started_at, ended_at, summary FROM runs WHERE agent = 'scout' ORDER BY id DESC LIMIT 1`).get() ?? null;
+  return {
+    today: rows(today), maybe: rows(maybe), ...counts, auto: autoStatus(signInNow()), running: running.has('auto') || running.has('scout'),
+    working: db.prepare(`SELECT id, agent, job_id, started_at FROM runs WHERE status = 'running' ORDER BY id DESC LIMIT 5`).all(), lastSearch: scout,
+  };
+}
+
+/** The rules form on Settings. Every field is checked: these values steer what is searched and what is dropped. */
+export function applyRules(c: ReturnType<typeof loadSearch>, r: Record<string, unknown>) {
+  const amount = (v: unknown, max: number, name: string) => { if (v === null) return undefined; if (typeof v !== 'number' || !Number.isFinite(v) || v < 0 || v > max) throw new Error(`${name} must be a number.`); return v; };
+  const words = (v: unknown, name: string) => { if (!Array.isArray(v) || v.length > 200 || !v.every((x) => typeof x === 'string' && x.trim() && x.length <= 80)) throw new Error(`${name} must be a short list.`); return [...new Set(v.map((x: string) => x.trim()))]; };
+  if ('maxYears' in r) c.fit = { ...c.fit, maxYears: amount(r.maxYears, 40, 'Years') };
+  if ('officeLocations' in r) c.fit = { ...c.fit, officeLocations: words(r.officeLocations, 'Cities') };
+  if ('minAnnualSalary' in r) c.preferences = { ...c.preferences, minAnnualSalary: amount(r.minAnnualSalary, 1e10, 'Pay') };
+  if ('titleExclude' in r) c.titleExclude = words(r.titleExclude, 'Titles');
+  if ('queries' in r) { const q = words(r.queries, 'Search terms'); if (!q.length) throw new Error('Keep at least one search term.'); c.queries = q; }
+}
+
+/** "I applied": closes the open slip the normal way when there is one, else moves the role itself. */
+export function markApplied(id: string) {
+  getJob(id);
+  const slip = db.prepare(`SELECT id, status FROM queue WHERE kind = 'application' AND job_id = ? AND status IN ('pending','approved') ORDER BY id DESC LIMIT 1`).get(id) as { id: number; status: string } | undefined;
+  if (slip) { if (slip.status === 'pending') decide(slip.id, 'approve'); decide(slip.id, 'done'); } else setJobStatus(id, 'applied', 'applied from desk');
+  return { ok: true };
+}
+
+/** Re-checks one posting right before the user opens it. */
+export async function openCheck(id: string) {
+  const job = getJob(id);
+  const open = (await stillOpen([id], () => {})).length > 0;
+  const now = getJob(id);
+  return { open, state: open ? now.live_state ?? 'unconfirmed' : 'closed', url: job.apply_url ?? job.url };
+}
+
 type Handler = (req: IncomingMessage, res: ServerResponse, m: RegExpMatchArray, url: URL) => unknown;
 const routes: [string, RegExp, Handler][] = [
   ['GET', /^\/api\/today$/, () => today()],
+  ['GET', /^\/api\/feed$/, () => feed()],
+  ['POST', /^\/api\/jobs\/([\w-]+)\/open-check$/, (_q, _r, m) => openCheck(m[1])],
+  ['POST', /^\/api\/jobs\/([\w-]+)\/decline$/, async (req, _r, m) => { getJob(m[1]); setJobStatus(m[1], 'skipped', declineNote((await readBody(req)).reason)); return { ok: true }; }],
+  ['POST', /^\/api\/jobs\/([\w-]+)\/closed$/, (_q, _r, m) => {
+    getJob(m[1]);
+    setJobStatus(m[1], 'skipped', 'posting closed: you said so');
+    db.prepare(`UPDATE queue SET status = 'rejected', decided_at = datetime('now') WHERE kind = 'application' AND job_id = ? AND status IN ('pending','approved')`).run(m[1]);
+    return { ok: true };
+  }],
+  ['POST', /^\/api\/jobs\/([\w-]+)\/applied$/, (_q, _r, m) => markApplied(m[1])],
+  ['POST', /^\/api\/signed-in$/, () => { signInSeen = null; signedInAgain(); return startPipeline('auto'); }],
   ['GET', /^\/api\/jobs$/, (_q, _r, _m, url) => {
     const p = url.searchParams;
     const where: string[] = []; const args: any[] = [];
@@ -678,7 +749,7 @@ const routes: [string, RegExp, Handler][] = [
     ...(db.prepare('SELECT * FROM runs WHERE id = ?').get(Number(m[1])) as object),
     events: db.prepare('SELECT id, ts, type, text FROM events WHERE run_id = ? ORDER BY id').all(Number(m[1])),
   })],
-  ['POST', /^\/api\/run\/(briefing|scout|score|triage|tailor|calendar|fastlane|inbox)$/, (_q, _r, m) => (m[1] === 'scout' ? startPipeline('scout', ['--score'], 'scout') : startPipeline(m[1]))],
+  ['POST', /^\/api\/run\/(auto|briefing|scout|score|triage|tailor|calendar|fastlane|inbox)$/, (_q, _r, m) => (m[1] === 'scout' ? startPipeline('scout', ['--score'], 'scout') : startPipeline(m[1]))],
   ['POST', /^\/api\/onboarding\/resume$/, async (req) => {
     const body = await readBody(req);
     // An updated resume for the same person keeps the job history; wiping it is a separate, typed decision.
@@ -758,6 +829,12 @@ const routes: [string, RegExp, Handler][] = [
   ['POST', /^\/api\/settings$/, async (req) => {
     const b = await readBody(req);
     const cfg = saveSearch((c) => {
+      if (b.auto && typeof b.auto === 'object') {
+        const cur = autoSettings(c);
+        const whole = (v: unknown, lo: number, hi: number, d: number) => (Number.isInteger(v) && (v as number) >= lo && (v as number) <= hi ? v as number : d);
+        c.auto = { enabled: typeof b.auto.enabled === 'boolean' ? b.auto.enabled : cur.enabled, everyHours: whole(b.auto.everyHours, 1, 48, cur.everyHours), perDay: whole(b.auto.perDay, 3, 50, cur.perDay), tailorPerDay: whole(b.auto.tailorPerDay, 0, 10, cur.tailorPerDay) };
+      }
+      if (b.rules && typeof b.rules === 'object') applyRules(c, b.rules);
       if (b.automation) c.automation = { ...c.automation, ...b.automation };
       if (b.source) {
         const { key, enabled } = b.source;
@@ -810,6 +887,10 @@ export function serve(port = 4321, lan = false) {
   // Reports and status moves made outside the desk show up here within half a minute.
   try { syncFromTracker(); } catch { /* tracker not created yet */ }
   setInterval(() => { try { syncFromTracker(); } catch { /* ignore */ } }, 30_000);
+  // The hands-off loop, for as long as the desk is open. A round that was missed (lid closed, desk off) runs a minute after start.
+  const loop = () => { try { if (candidateState().state === 'ready' && !running.size && autoDue()) startPipeline('auto'); } catch (e: any) { console.error(`Automatic search: ${e.message}`); } };
+  setTimeout(loop, 60_000);
+  setInterval(loop, 10 * 60_000);
   const dist = join(DESK_DIR, 'dist');
 
   return createServer(async (req, res) => {
@@ -883,6 +964,6 @@ export function serve(port = 4321, lan = false) {
     console.log(`Desk:  http://localhost:${port}`);
     const url = lanUrl(port);
     if (url) console.log(`Phone: ${url}   (open once on your phone; same Wi-Fi)`);
-    else console.log('LAN access is off. Turn it on under Profile → Usage & data, or start with: node os/cli.ts serve --lan');
+    else console.log('LAN access is off. Turn it on under Settings → Usage, backups and phone, or start with: node os/cli.ts serve --lan');
   });
 }

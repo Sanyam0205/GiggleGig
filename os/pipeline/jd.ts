@@ -10,10 +10,14 @@ import { loadSearch } from '../config.ts';
 import { engineScript } from '../engine/run.ts';
 import { FIRECRAWL_TOOLS } from '../sources/firecrawl.ts';
 import { htmlToText } from '../sources/types.ts';
+import { hiristDetail, nextDataJd } from '../sources/curated.ts';
 import { urlKey } from './ingest.ts';
+import { unfit, yearsRequired } from './rules.ts';
 
 /** Shorter than this is a snippet or a skills list, not a job description. */
 export const FULL_JD = 1200;
+/** A posting read from its own page is complete at this length. */
+const SHORT_JD = 600;
 
 const BROWSER = { 'user-agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36', accept: 'text/html,application/json' };
 
@@ -170,6 +174,16 @@ export function parseLiveness(stdout: string): Liveness[] {
   });
 }
 
+/** Boards that list only their own open roles: being listed there in the latest search counts as open when the page itself cannot be read. */
+const OWN_LISTING = ['boards', 'greenhouse', 'lever', 'ashby', 'workable', 'smartrecruiters', 'wellfound', 'ycombinator', 'hirist', 'instahyre', 'arc'];
+
+function noteLive(id: string, open: boolean) {
+  if (open) { db.prepare(`UPDATE jobs SET live_at = datetime('now'), live_state = 'open' WHERE id = ?`).run(id); return; }
+  const listed = db.prepare(`SELECT sources, last_seen > datetime('now', '-12 hours') recent FROM jobs WHERE id = ?`).get(id) as { sources: string; recent: number } | undefined;
+  const own = listed?.recent && (JSON.parse(listed.sources) as string[]).some((s) => OWN_LISTING.includes(s.split(':')[0]));
+  db.prepare(`UPDATE jobs SET live_state = ?, live_at = CASE WHEN ? THEN datetime('now') ELSE live_at END WHERE id = ?`).run(own ? 'open' : 'unconfirmed', own ? 1 : 0, id);
+}
+
 /** Statuses whose posting is re-checked: open, and not yet applied. Roles mid-evaluation or mid-tailoring are left alone. */
 const LIVE_CHECKED = ['sourced', 'shortlisted', 'needs-referral', 'awaiting-approval', 'approved'];
 
@@ -199,7 +213,10 @@ export async function closeExpired(rows: Row[], log: (s: string) => void): Promi
       if (!verdicts.length && r.code) log(`Liveness check failed: ${(r.stderr || r.stdout).trim().split('\n').pop()}`);
       for (const v of verdicts) {
         n[v.result]++;
-        if (v.result !== 'expired') continue;
+        if (v.result !== 'expired') {
+          for (const id of byUrl.get(v.url) ?? []) noteLive(id, v.result === 'active');
+          continue;
+        }
         for (const id of byUrl.get(v.url) ?? []) {
           if (shut.has(id)) continue;
           shut.add(id);
@@ -244,10 +261,18 @@ async function fromPosting(urls: string[]): Promise<Found> {
         if (r.status === 404 || r.status === 410) return { gone: true };
         continue;
       }
+      if (key.startsWith('hirist.com/')) {
+        const d = await hiristDetail(url);
+        if (d && 'closed' in d) return { gone: true };
+        if (d && 'html' in d) return { text: htmlToText(d.html), source: 'hirist' };
+        continue;
+      }
       const r = await get(url);
       if (r.status === 404 || r.status === 410) return { gone: true };
-      const text = (key.startsWith('wellfound:') ? wellfoundJd(r.text, key.slice(10)) : null) ?? jobPostingLd(r.text);
-      if (text && text.length >= 300) return { text, source: key.startsWith('wellfound:') ? 'wellfound' : 'posting page' };
+      const text = (key.startsWith('wellfound:') ? wellfoundJd(r.text, key.slice(10)) : null) ?? jobPostingLd(r.text) ?? (key.startsWith('arc.dev/') ? htmlToText(nextDataJd(r.text) ?? '') : null);
+      // Instahyre states the years only in its page summary ("with 6-10 years of experience").
+      const years = key.startsWith('instahyre.com/') ? /with (\d+-\d+ years) of experience/.exec(r.text)?.[1] : null;
+      if (text && text.length >= 300) return { text: years ? `Experience: ${years}\n\n${text}` : text, source: key.startsWith('wellfound:') ? 'wellfound' : 'posting page' };
     } catch { /* try the next link */ }
   }
   return null;
@@ -262,40 +287,38 @@ const SCHEMA = {
 /** Fill in full descriptions for new roles, before triage reads them. `ids` limits it to named roles. */
 export async function fillJds(log: (s: string) => void, ids?: string[], limit = 200) {
   const rows = (ids?.length
-    ? db.prepare(`SELECT id, url, apply_url, description, status FROM jobs WHERE id IN (${ids.map(() => '?').join(',')})`).all(...ids)
-    : db.prepare(`SELECT id, url, apply_url, description, status FROM jobs WHERE status = 'sourced' AND triage IS NULL AND report_num IS NULL
+    ? db.prepare(`SELECT id, title, location, remote, work_mode, exp_min, url, apply_url, description, status FROM jobs WHERE id IN (${ids.map(() => '?').join(',')})`).all(...ids)
+    : db.prepare(`SELECT id, title, location, remote, work_mode, exp_min, url, apply_url, description, status FROM jobs WHERE status = 'sourced' AND triage IS NULL AND report_num IS NULL
         AND COALESCE(jd_status, '') NOT IN ('full', 'missing') ORDER BY first_seen DESC LIMIT ?`).all(limit)) as any[];
   const save = db.prepare(`UPDATE jobs SET description = ?, jd_status = ?, jd_source = ?, updated_at = datetime('now') WHERE id = ?`);
   const mark = db.prepare('UPDATE jobs SET jd_status = ?, jd_source = COALESCE(jd_source, ?) WHERE id = ?');
   const keep = (j: any, text: string, source: string) => {
-    if (text.length > (j.description?.length ?? 0)) { j.description = text; save.run(text, text.length >= FULL_JD ? 'full' : 'partial', source, j.id); }
+    // Text read from the posting itself is all of it, even when short; a snippet from elsewhere needs to be long to count.
+    const full = text.length >= (source === 'Firecrawl' ? FULL_JD : SHORT_JD);
+    if (text.length > (j.description?.length ?? 0) || (full && !j.read)) { j.description = text; j.read = full; save.run(text, full ? 'full' : 'partial', source, j.id); }
   };
-  // A listing's own description can be full while the role has closed, so check before spending a review on it.
-  const shut = await closeExpired(rows.filter((j) => j.status === 'sourced'), log);
-  // shortcut: a page read here may be read again below for its description; merge the two reads if scouts get slow.
-  for (const id of await retireOldPages(rows.filter((j) => j.status === 'sourced' && !shut.has(j.id)), log)) shut.add(id);
   const need = rows.filter((j) => {
-    if (shut.has(j.id)) return false;
-    if ((j.description?.length ?? 0) >= FULL_JD) { mark.run('full', 'listing', j.id); return false; }
+    if ((j.description?.length ?? 0) >= FULL_JD) { j.read = true; mark.run('full', 'listing', j.id); return false; }
     return true;
   });
-  if (!need.length) return { full: 0, missing: 0 };
 
-  let gone = 0;
+  const shut = new Set<string>();
+  let gone = 0, misfit = 0;
   const left: any[] = [];
   await pool(need, 5, async (j) => {
     const urls = [...new Set([j.apply_url, j.url].filter(Boolean))] as string[];
     const ats = await engineScript('fetch-jd.mjs', [urls[0]], { timeoutMs: 45_000 });
-    if (ats.code === 0 && ats.stdout.trim().length >= FULL_JD) return keep(j, ats.stdout.trim(), 'ATS API');
+    if (ats.code === 0 && ats.stdout.trim().length >= SHORT_JD) return keep(j, ats.stdout.trim(), 'ATS API');
     const found = await fromPosting(urls);
     if (found && 'gone' in found) {
       gone++;
+      shut.add(j.id);
       mark.run('missing', 'posting removed', j.id);
       setJobStatus(j.id, 'skipped', 'posting closed: the page is gone');
       return;
     }
     if (found && 'text' in found) keep(j, found.text, found.source);
-    if ((j.description?.length ?? 0) < FULL_JD) left.push(j);
+    if (!j.read) left.push(j);
   });
 
   const cfg = loadSearch();
@@ -321,12 +344,28 @@ ${batch.map((j) => `${j.id}: ${j.apply_url ?? j.url}`).join('\n')}`,
     log(r.ok ? `Firecrawl read ${r.data?.jds?.filter((x) => x.text).length ?? 0}/${batch.length} job pages` : `Firecrawl JD read failed: ${r.error}`);
   }
   const tried = db.prepare(`UPDATE jobs SET jd_tries = COALESCE(jd_tries, 0) + 1, jd_tried_at = datetime('now') WHERE id = ?`);
-  for (const j of left) if ((j.description?.length ?? 0) < FULL_JD) {
+  for (const j of left) if (!j.read) {
     mark.run((j.description?.length ?? 0) >= 200 ? 'partial' : 'missing', 'not found', j.id);
     tried.run(j.id);
   }
 
-  const full = need.filter((j) => (j.description?.length ?? 0) >= FULL_JD).length;
+  // The hard rules again, now on the whole text: years asked, office or remote, which countries may apply. No AI is spent on a role that fails one.
+  for (const j of rows) {
+    if (shut.has(j.id) || j.status !== 'sourced') continue;
+    const complete = Boolean(j.read);
+    const why = cfg.fit && unfit({ title: j.title, location: j.location, remote: j.remote, workMode: j.work_mode, expMin: j.exp_min, description: j.description }, cfg, complete);
+    const asked = yearsRequired(j.description);
+    if (asked != null) db.prepare('UPDATE jobs SET exp_min = ? WHERE id = ?').run(Math.max(asked, j.exp_min ?? 0), j.id);
+    if (why) { misfit++; shut.add(j.id); setJobStatus(j.id, 'skipped', `does not fit: ${why}`); }
+  }
+  if (misfit) log(`Hard rules: ${misfit} role(s) dropped on the full posting`);
+
+  // Only what fits and can be read is worth a visit to its page, so this runs last. A long description says nothing about the role still being open.
+  const fits = rows.filter((j) => j.status === 'sourced' && !shut.has(j.id) && j.read);
+  for (const id of await closeExpired(fits, log)) shut.add(id);
+  for (const id of await retireOldPages(fits.filter((j) => !shut.has(j.id)), log)) shut.add(id);
+
+  const full = need.filter((j) => j.read).length;
   log(`Full job descriptions: ${full}/${need.length} found${gone ? ` · ${gone} postings already closed` : ''}`);
   return { full, missing: need.length - full - gone, gone };
 }
@@ -334,14 +373,17 @@ ${batch.map((j) => `${j.id}: ${j.apply_url ?? j.url}`).join('\n')}`,
 const JD_TRIES = 3;
 
 /**
- * Roles reviewed without a readable description get it fetched again: 3 tries in all, 48 hours apart (G-65). One that loads in
+ * Roles reviewed without a readable description get it fetched again: 3 tries in all, a day apart (G-65). One that loads in
  * full goes back into the queue for a proper review, including one the thin first review had skipped. Returns how many loaded.
  */
 export async function retryUnread(log: (s: string) => void, limit = 20): Promise<number> {
-  const ids = (db.prepare(`SELECT j.id FROM jobs j WHERE j.report_num IS NULL AND j.triage IS NOT NULL AND j.jd_status IN ('partial', 'missing')
-      AND COALESCE(j.jd_tries, 0) < ${JD_TRIES} AND (j.jd_tried_at IS NULL OR j.jd_tried_at < datetime('now', '-48 hours'))
+  const ids = (db.prepare(`SELECT j.id FROM jobs j WHERE j.report_num IS NULL AND (j.triage IS NOT NULL OR j.status = 'sourced') AND j.jd_status IN ('partial', 'missing')
+      AND COALESCE(j.jd_tries, 0) < ${JD_TRIES} AND (j.jd_tried_at IS NULL OR j.jd_tried_at < datetime('now', '-24 hours'))
       AND (j.status = 'sourced' OR (j.status = 'skipped' AND (SELECT note FROM job_history h WHERE h.job_id = j.id ORDER BY h.id DESC LIMIT 1) LIKE 'triage %'))
     ORDER BY j.jd_tried_at LIMIT ?`).all(limit) as { id: string }[]).map((r) => r.id);
+  for (const { id } of db.prepare(`SELECT id FROM jobs WHERE status = 'sourced' AND triage IS NULL AND report_num IS NULL AND jd_status IN ('partial', 'missing') AND jd_tries >= ${JD_TRIES}`).all() as { id: string }[]) {
+    setJobStatus(id, 'skipped', `could not read the description after ${JD_TRIES} tries`);
+  }
   if (!ids.length) return 0;
   log(`Retrying ${ids.length} job description(s) that could not be read before`);
   await fillJds(log, ids);

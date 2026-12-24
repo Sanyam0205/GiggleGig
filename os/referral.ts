@@ -1,4 +1,4 @@
-// Referral desk: for one role, who to ask and what to say. It only drafts: nothing is sent, the slip waits on Today for the owner.
+// Referral desk: for one role, who to ask and what to say. It only drafts: nothing is sent, the slip waits under Applied for the owner.
 // Search links open LinkedIn / Google in the owner's own browser; no candidate data goes to a third party.
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -31,7 +31,7 @@ export function referralLinks(company: string, title = '', location = ''): Refer
   ];
 }
 
-interface Facts { name: string; title: string; employer: string; since: string }
+interface Facts { name: string; title: string; employer: string; since: string; ended?: string }
 const NO_FACTS: Facts = { name: '', title: '', employer: '', since: '' };
 
 function candidateFacts(): Facts {
@@ -40,7 +40,7 @@ function candidateFacts(): Facts {
     if (!existsSync(p)) return NO_FACTS;
     const r = JSON.parse(readFileSync(p, 'utf8'));
     const e = (r.experience ?? [])[0] ?? {};
-    return { name: r.candidate?.name ?? r.name ?? '', title: e.role ?? r.candidate?.title ?? '', employer: e.company ?? '', since: String(e.dates ?? '').split(/[-–]/)[0].trim() };
+    return { name: r.candidate?.name ?? r.name ?? '', title: e.role ?? r.candidate?.title ?? '', employer: e.company ?? '', ...(([since = '', end = '']) => ({ since, ended: end && !/present|now|current/i.test(end) ? end : undefined }))(String(e.dates ?? '').split(/[-–]/).map((d: string) => d.trim())) };
   } catch { return NO_FACTS; }
 }
 
@@ -49,7 +49,8 @@ export interface ReferralDraft { connectionNote: string; ask: string; followup1:
 /** Plain templates with [brackets] where the owner adds a real detail. Facts come only from the base resume. */
 export function referralDraft(job: { company: string; title: string; apply_url?: string | null }, contactName = '[Name]', facts: Facts = candidateFacts()): ReferralDraft {
   const first = contactName.split(' ')[0] || contactName;
-  const me = facts.title && facts.employer ? `I'm a ${facts.title} at ${facts.employer}${facts.since ? ` (since ${facts.since})` : ''}` : `I'm ${facts.name || 'a software engineer'}`;
+  const me = facts.title && facts.employer && facts.ended ? `I'm a software engineer, until ${facts.ended} ${facts.title} at ${facts.employer}`
+    : facts.title && facts.employer ? `I'm a ${facts.title} at ${facts.employer}${facts.since ? ` (since ${facts.since})` : ''}` : `I'm ${facts.name || 'a software engineer'}`;
   const link = job.apply_url ? ` ${job.apply_url}` : '';
   const sign = facts.name ? `\n\nThanks,\n${facts.name}` : '\n\nThanks';
   return {

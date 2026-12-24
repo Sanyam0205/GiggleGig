@@ -120,6 +120,11 @@ export function blockedBy(): string | null {
   return `Claude usage limit reached${until ? `; resets ${new Date(until).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}` : ''}`;
 }
 
+const AUTH = /failed to authenticate|oauth|session expired|please run \/login|invalid api key|not logged in/i;
+/** When a run last failed because Claude Code is signed out, or null. Cleared by the next run that works, or by the user. */
+export const signedOut = (): string | null => kvGet('claude:signedout') || null;
+export const clearSignedOut = () => kvSet('claude:signedout', '');
+
 function onClaudeLine(msg: any, runId: number, route: AgentRoute, s: RunState, quiet = false) {
   if (msg.type === 'rate_limit_event' && msg.rate_limit_info) {
     const i = msg.rate_limit_info;
@@ -137,7 +142,12 @@ function onClaudeLine(msg: any, runId: number, route: AgentRoute, s: RunState, q
     s.data = msg.structured_output;
     s.cost = msg.total_cost_usd;
     s.turns = msg.num_turns;
-    if (msg.is_error || (msg.subtype && msg.subtype !== 'success')) s.error = s.error ?? (msg.subtype || 'agent error');
+    if (msg.is_error || (msg.subtype && msg.subtype !== 'success')) {
+      // An expired sign-in arrives as subtype "success" with the reason in the text.
+      const auth = AUTH.test(s.text);
+      s.error = s.error ?? (auth ? 'Claude Code is signed out: open a terminal, run `claude`, then /login' : msg.subtype && msg.subtype !== 'success' ? msg.subtype : s.text.slice(0, 200) || 'agent error');
+      if (auth) kvSet('claude:signedout', new Date().toISOString());
+    } else if (signedOut()) clearSignedOut();
   }
 }
 

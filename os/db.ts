@@ -3,8 +3,11 @@ import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from
 import { join } from 'node:path';
 import { DATA_DIR, DATA_ROOT, DB_PATH, LIVE_CONFIG_DIR } from './paths.ts';
 import { pidAlive } from './platform.ts';
+import { claimFolder } from './machine.ts';
 
 mkdirSync(DATA_DIR, { recursive: true });
+const taken = claimFolder(DATA_DIR);
+if (taken) throw new Error(taken);
 
 export const db = new DatabaseSync(DB_PATH);
 db.exec('PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 5000; PRAGMA foreign_keys = ON;');
@@ -146,7 +149,13 @@ const MIGRATIONS = ['ALTER TABLE queue ADD COLUMN due_at TEXT', 'ALTER TABLE run
   // The application deadline the posting states, and how often reading its description has failed.
   'ALTER TABLE jobs ADD COLUMN deadline TEXT',
   'ALTER TABLE jobs ADD COLUMN jd_tries INTEGER',
-  'ALTER TABLE jobs ADD COLUMN jd_tried_at TEXT'];
+  'ALTER TABLE jobs ADD COLUMN jd_tried_at TEXT',
+  // When the posting was last confirmed open, and what the last check said (open | unconfirmed): only confirmed roles are shown.
+  'ALTER TABLE jobs ADD COLUMN live_at TEXT',
+  'ALTER TABLE jobs ADD COLUMN live_state TEXT',
+  // What the board itself states: the least years it asks, and remote | hybrid | onsite.
+  'ALTER TABLE jobs ADD COLUMN exp_min REAL',
+  'ALTER TABLE jobs ADD COLUMN work_mode TEXT'];
 
 const hasColumn = (table: string, column: string) => (db.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[]).some((c) => c.name === column);
 const pending = MIGRATIONS.filter((sql) => {

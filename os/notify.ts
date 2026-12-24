@@ -74,11 +74,11 @@ export async function alertNewMatches() {
 
 export async function alertSlip(queueId: number, title: string, detail: string) {
   return push(title, detail, {
-    click: link(`/today/slip/${queueId}`),
+    click: link(`/jobs/slip/${queueId}`),
     tags: ['envelope'],
     actions: [
       { label: 'Approve', url: api(`/api/queue/${queueId}/approve`) },
-      { label: 'Review', url: link(`/today/slip/${queueId}`), view: true },
+      { label: 'Review', url: link(`/jobs/slip/${queueId}`), view: true },
     ],
   });
 }

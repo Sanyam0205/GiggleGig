@@ -3,19 +3,20 @@ import { useToast } from '../App';
 
 const STEPS: Record<string, { title: string; how: string; href?: string }> = {
   claude: { title: 'Sign in to Claude Code', how: 'The agents that review roles and write drafts run through it. Open a terminal, run claude, and sign in. Then check again.' },
-  resume: { title: 'Add your resume', how: 'On Profile, press Update resume. Your profile is built from it in a few minutes.', href: '#/profile/you' },
-  facts: { title: 'Answer what the resume does not say', how: 'Profile → Needs you asks for the facts the app will not guess, such as your country and currency.', href: '#/profile/you' },
+  resume: { title: 'Add your resume', how: 'In Settings, press Upload a new resume. Your profile is built from it in a few minutes.', href: '#/settings' },
+  facts: { title: 'Answer what the resume does not say', how: 'Settings asks for the facts the app will not guess, such as your country and currency.', href: '#/settings' },
   search: { title: 'Run your first search', how: 'Every enabled source is searched and each new role gets a quick review.' },
 };
 
-/** Shown on Today until the first search has run: what is left before GiggleGig can work. */
+/** Shown on Jobs until the first search has run: what is left before GiggleGig can work. */
 export function GettingStarted() {
   const toast = useToast();
   const { data, refresh } = useLive(api.setup, [], (m) => Boolean(m.runs));
-  if (!data || data.done) return null;
+  // A lost sign-in on a working setup has its own notice on Jobs.
+  if (!data || data.steps.every((s) => s.done || s.key === 'claude')) return null;
   const ready = data.steps.filter((s) => s.key !== 'search').every((s) => s.done);
   async function search() {
-    try { await api.start('scout'); toast('Searching every source. Roles appear on Review as each finishes.'); refresh(); } catch (e: any) { toast(e.message, true); }
+    try { await api.start('auto'); toast('Searching every source. Good matches appear here.'); refresh(); } catch (e: any) { toast(e.message, true); }
   }
   return (
     <section className="source" aria-label="Getting started">
@@ -28,7 +29,7 @@ export function GettingStarted() {
               <b>{s.done ? '✓ ' : ''}{step.title}</b>
               {!s.done && <span className="sub block">{step.how}{s.detail ? ` (${s.detail})` : ''}</span>}
               {!s.done && s.key === 'claude' && <button className="btn ghost" style={{ marginTop: 4 }} onClick={() => api.setup(true).then(refresh)}>Check again</button>}
-              {!s.done && step.href && <a className="small" href={step.href}> Go to Profile</a>}
+              {!s.done && step.href && <a className="small" href={step.href}> Go to Settings</a>}
               {!s.done && s.key === 'search' && <button className="btn frank" style={{ marginTop: 4 }} disabled={!ready} onClick={search}>Search everything now</button>}
             </li>
           );

@@ -11,6 +11,10 @@ export interface RawJob {
   salaryMax?: number;
   currency?: string;
   postedAt?: string; // ISO
+  /** Stated by the board itself, not guessed from the text. */
+  workMode?: 'remote' | 'hybrid' | 'onsite';
+  /** The least years of experience the board says the role asks. */
+  expMin?: number;
 }
 
 export type Log = (line: string) => void;

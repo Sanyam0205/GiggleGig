@@ -23,6 +23,11 @@ export interface MatchRow extends JobRow {
   evidence?: string | null;
   dimensions?: Record<string, number> | null;
 }
+export interface FeedRow extends MatchRow { url?: string | null; exp_min?: number | null; work_mode?: string | null; live_at?: string | null; slip: { id: number; status: string } | null }
+export interface Feed {
+  today: FeedRow[]; maybe: FeedRow[]; more: number; unreviewed: number; unconfirmed: number; running: boolean;
+  auto: { enabled: boolean; everyHours: number; perDay: number; tailorPerDay: number; tailor: boolean; last: string | null; next: string | null; signIn: string | null };
+}
 export interface Contact { id: number; company: string; name: string; role: string | null; linkedin: string | null; email: string | null; relationship: string; last_contact_at: string | null; notes: string | null }
 export interface ReferralKit {
   company: string; links: { label: string; url: string; why: string }[];
@@ -53,6 +58,7 @@ export interface SourcesReport {
   agentRuns: { agent: string; status: string; started_at: string; error: string | null }[];
   automation: { tailor: 'auto' | 'manual'; autoTailorMin: number };
   thresholds: { skip: number; apply: number };
+  blockedSites?: string[];
   running: string[];
 }
 export interface Run {
@@ -83,6 +89,12 @@ async function req<T>(path: string, init?: RequestInit): Promise<T> {
 
 export const api = {
   today: () => req<Today>('/api/today'),
+  feed: () => req<Feed>('/api/feed'),
+  openCheck: (id: string) => req<{ open: boolean; state: string; url: string | null }>(`/api/jobs/${id}/open-check`, { method: 'POST' }),
+  decline: (id: string, reason: string) => req(`/api/jobs/${id}/decline`, { method: 'POST', body: JSON.stringify({ reason }) }),
+  markClosed: (id: string) => req(`/api/jobs/${id}/closed`, { method: 'POST' }),
+  applied: (id: string) => req(`/api/jobs/${id}/applied`, { method: 'POST' }),
+  signedIn: () => req('/api/signed-in', { method: 'POST' }),
   jobs: (params: { status?: string; q?: string } = {}) =>
     req<JobRow[]>(`/api/jobs?${new URLSearchParams(Object.entries(params).filter(([, v]) => v) as [string, string][])}`),
   job: (id: string) => req<any>(`/api/jobs/${id}`),
@@ -143,7 +155,7 @@ export const api = {
   stopAll: () => req<{ stopped: number }>('/api/stop', { method: 'POST' }),
   runs: (limit = 100) => req<Run[]>(`/api/runs?limit=${limit}`),
   run: (id: number) => req<Run & { events: RunEvent[] }>(`/api/runs/${id}`),
-  start: (pipeline: 'briefing' | 'scout' | 'score' | 'triage' | 'tailor' | 'fastlane' | 'inbox' | 'calendar') => req(`/api/run/${pipeline}`, { method: 'POST' }),
+  start: (pipeline: 'auto' | 'briefing' | 'scout' | 'score' | 'triage' | 'tailor' | 'fastlane' | 'inbox' | 'calendar') => req(`/api/run/${pipeline}`, { method: 'POST' }),
   contacts: () => req<any[]>('/api/contacts'),
   interviews: () => req<{ upcoming: any[]; weakSpots: { type: string; avg: number; answers: number }[] }>('/api/interviews'),
   emailView: (id: number) => req<{ to: string; subject: string; body: string; threadId: string | null; problems: string[]; compose: string;
@@ -213,11 +225,12 @@ export function ago(s: string | null | undefined) {
   return `${Math.round(sec / 86400)}d ago`;
 }
 
-/** Money in the viewer's own number format. With no currency it is a plain number: the desk never guesses one. */
+/** Money written the way its own country writes it. With no currency it is a plain number: the desk never guesses one. */
 export function money(amount: number, currency?: string | null, compact = false) {
   const cur = (currency ?? '').trim().toUpperCase();
   const shape = compact ? { notation: 'compact' as const, maximumFractionDigits: 1 } : { maximumFractionDigits: 0 };
-  try { return new Intl.NumberFormat(undefined, cur ? { style: 'currency', currency: cur, ...shape } : shape).format(amount); } catch { return `${cur} ${Math.round(amount)}`.trim(); }
+  // A currency's code starts with its country's: that country's own way of shortening numbers reads best.
+  try { return new Intl.NumberFormat(cur ? `en-${cur.slice(0, 2)}` : undefined, cur ? { style: 'currency', currency: cur, ...shape } : shape).format(amount); } catch { return `${cur} ${Math.round(amount)}`.trim(); }
 }
 
 /** Posted pay as a reader would say it, or null when the figures can't be trusted (a malformed range prints nothing, not nonsense). */

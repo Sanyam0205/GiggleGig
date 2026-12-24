@@ -3,9 +3,10 @@ import { createHash } from 'node:crypto';
 import { db, setJobStatus } from '../db.ts';
 import type { SearchConfig } from '../config.ts';
 import { isJobLink, type RawJob } from '../sources/types.ts';
+import { blockedSite, unfit } from './rules.ts';
 
 // When two sources report the same job, trust the one closest to the company.
-const SOURCE_RANK = ['boards', 'greenhouse', 'lever', 'ashby', 'workable', 'smartrecruiters', 'wellfound', 'ycombinator', 'cutshort', 'instahyre', 'himalayas', 'weworkremotely', 'remoterocketship', 'jsearch', 'jobspy', 'adzuna', 'jooble', 'remoteok', 'remotive', 'hackernews', 'gmail', 'web'];
+const SOURCE_RANK = ['boards', 'greenhouse', 'lever', 'ashby', 'workable', 'smartrecruiters', 'wellfound', 'ycombinator', 'cutshort', 'instahyre', 'hirist', 'arc', 'accel', 'antler', 'peakxv', 'lightspeed', 'himalayas', 'weworkremotely', 'remoterocketship', 'jsearch', 'jobspy', 'adzuna', 'jooble', 'remoteok', 'remotive', 'hackernews', 'gmail', 'web'];
 const rank = (s: string) => {
   const i = SOURCE_RANK.indexOf(s.split(':')[0]);
   return i === -1 ? SOURCE_RANK.length : i;
@@ -55,7 +56,8 @@ export function dedupeKey(j: RawJob) {
   return `${normCompany(j.company)}|${normTitle(j.title)}`;
 }
 
-const word = (w: string) => new RegExp(`\\b${w.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}s?\\b`, 'i');
+// Not \b: a term may start or end with punctuation (".NET", "C++").
+const word = (w: string) => new RegExp(`(?<![a-z0-9])${w.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}s?(?![a-z0-9])`, 'i');
 
 // Remote roles that are open to this candidate even when another region is also named.
 const OPEN_REMOTE = /\b(global|worldwide|anywhere|apac|asia|international)\b/i;
@@ -76,6 +78,8 @@ export const isPayToApply = (j: RawJob) => [j.source, hostOf(j.url), hostOf(j.ap
 /** Cheap deterministic gate so the LLM only scores plausible roles. Returns a reason when filtered out. */
 export function prefilter(j: RawJob, cfg: SearchConfig): string | null {
   if (isPayToApply(j)) return 'pay-to-apply board (BeBee)';
+  const site = blockedSite([j.applyUrl, j.url], cfg.blockedSites);
+  if (site) return `excluded site: ${site}`;
   const title = j.title;
   // An empty list is "not set for this candidate yet", not "nothing qualifies".
   if (cfg.titleInclude.length && !cfg.titleInclude.some((w) => word(w).test(title))) return 'title: no target keyword';
@@ -88,9 +92,13 @@ export function prefilter(j: RawJob, cfg: SearchConfig): string | null {
     const ageDays = (Date.now() - Date.parse(j.postedAt)) / 86_400_000;
     if (ageDays > cfg.maxAgeDays) return `stale: ${Math.round(ageDays)}d old`;
   }
+  // The board's own facts and whatever text the listing carries; the full description is checked again once it is read.
+  const why = cfg.fit && unfit(j, cfg, false);
+  if (why) return why;
   const loc = j.location ?? '';
+  if (cfg.fit?.officeLocations?.some((l) => word(l).test(loc))) return null;
   const inPlace = cfg.locations.some((l) => word(l).test(loc));
-  const remote = j.remote || REMOTE_WORDS.test(loc);
+  const remote = j.workMode === 'remote' || j.remote || REMOTE_WORDS.test(loc);
   // Remote-only search: an office role never reaches the AI. A posting with no location at all is left for triage to read.
   if (cfg.remote.only && loc && !remote && !REMOTE_WORDS.test(title) && !(inPlace && REMOTE_JD.test(j.description ?? ''))) return `not remote: ${loc}`;
   if (!loc || !cfg.locations.length) return null;
@@ -106,9 +114,11 @@ export function prefilter(j: RawJob, cfg: SearchConfig): string | null {
 
 export interface IngestStats { seen: number; inserted: number; merged: number; filtered: number }
 
-/** History note of a role retired because no source lists it any more. Listed again, it goes back to Review. */
+/** History note of a role retired because no source lists it any more. Listed again, it goes back on the list. */
 export const UNSEEN_NOTE = 'posting stale: not listed by any source since';
 const UNSEEN_DAYS = 7;
+/** History note of a role set aside by `clean-start`. A source that still lists it brings it back, for a new review under today's rules. */
+export const SET_ASIDE_NOTE = 'set aside: clean start';
 
 /**
  * Retire open, never-evaluated roles to `skipped`: posted more than `maxAgeDays` ago (an undated one counts from when it was first
@@ -146,11 +156,11 @@ export function ingest(jobs: RawJob[], cfg: SearchConfig): IngestStats {
   const reopen = db.prepare(`UPDATE jobs SET status = 'sourced', filter_reason = NULL, location = ?, remote = ? WHERE id = ?`);
   const lastNote = db.prepare('SELECT note FROM job_history WHERE job_id = ? ORDER BY id DESC LIMIT 1');
   const insert = db.prepare(`INSERT INTO jobs (id, dedupe_key, source, sources, company, title, location, remote, url, apply_url,
-      description, salary_min, salary_max, currency, posted_at, status, filter_reason, url_key)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
+      description, salary_min, salary_max, currency, posted_at, status, filter_reason, url_key, exp_min, work_mode)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
   const merge = db.prepare(`UPDATE jobs SET last_seen = datetime('now'), url_key = COALESCE(url_key, ?), sources = ?, source = ?, url = ?, apply_url = ?,
       description = ?, salary_min = COALESCE(salary_min, ?), salary_max = COALESCE(salary_max, ?), currency = COALESCE(currency, ?),
-      posted_at = COALESCE(posted_at, ?) WHERE id = ?`);
+      posted_at = COALESCE(posted_at, ?), exp_min = COALESCE(exp_min, ?), work_mode = COALESCE(work_mode, ?) WHERE id = ?`);
 
   db.exec('BEGIN');
   try {
@@ -172,17 +182,21 @@ export function ingest(jobs: RawJob[], cfg: SearchConfig): IngestStats {
         merge.run(keys[0] ?? null, JSON.stringify([...sources]), better ? j.source : existing.source,
           better ? j.url ?? existing.url : existing.url ?? j.url ?? null,
           better ? j.applyUrl ?? existing.apply_url : existing.apply_url ?? j.applyUrl ?? null,
-          desc ?? null, j.salaryMin ?? null, j.salaryMax ?? null, j.currency ?? null, j.postedAt ?? null, existing.id);
+          desc ?? null, j.salaryMin ?? null, j.salaryMax ?? null, j.currency ?? null, j.postedAt ?? null, j.expMin ?? null, j.workMode ?? null, existing.id);
         // Same role, different city: a variant that passes the gate reopens a filtered row.
         if (existing.status === 'filtered' && !prefilter(j, cfg)) {
           reopen.run(j.location ?? null, j.remote ? 1 : 0, existing.id);
           stats.filtered--;
           stats.inserted++;
         }
-        // Retired as no longer listed, and a source lists it again: a source was down, not the posting.
-        if (existing.status === 'skipped' && !prefilter(j, cfg) && String((lastNote.get(existing.id) as any)?.note ?? '').startsWith(UNSEEN_NOTE)) {
-          setJobStatus(existing.id, 'sourced', 'listed again: back in Review');
-          stats.inserted++;
+        // Retired as no longer listed, or set aside by a clean start, and a source lists it now: it is open after all.
+        if (existing.status === 'skipped' && !prefilter(j, cfg)) {
+          const note = String((lastNote.get(existing.id) as any)?.note ?? '');
+          if (note.startsWith(UNSEEN_NOTE) || note === SET_ASIDE_NOTE) {
+            if (note === SET_ASIDE_NOTE) db.prepare(`UPDATE jobs SET triage = NULL, fit_score = NULL, jd_status = CASE jd_status WHEN 'full' THEN 'full' END, jd_tries = NULL WHERE id = ? AND report_num IS NULL`).run(existing.id);
+            setJobStatus(existing.id, 'sourced', 'listed again: back on the list');
+            stats.inserted++;
+          }
         }
         stats.merged++;
         continue;
@@ -194,7 +208,7 @@ export function ingest(jobs: RawJob[], cfg: SearchConfig): IngestStats {
       insert.run(id, key, j.source, JSON.stringify([j.source]), j.company.trim(), j.title.trim(), j.location ?? null,
         j.remote ? 1 : 0, j.url ?? null, j.applyUrl ?? j.url ?? null, j.description ?? null,
         j.salaryMin ? Math.round(j.salaryMin) : null, j.salaryMax ? Math.round(j.salaryMax) : null, j.currency ?? null,
-        j.postedAt ?? null, reason ? 'filtered' : 'sourced', reason, keys[0] ?? null);
+        j.postedAt ?? null, reason ? 'filtered' : 'sourced', reason, keys[0] ?? null, j.expMin ?? null, j.workMode ?? null);
     }
     db.exec('COMMIT');
   } catch (e) {

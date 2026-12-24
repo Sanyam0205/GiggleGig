@@ -116,7 +116,7 @@ End with one line: TAILORED: pdf=<path> | coverage=<percent or ?> | gaps=<comma 
   });
   const out = pdfFor(String(job.report_num));
   // An earlier CV for this report must never pass as the result of this run.
-  if (!out || !existsSync(out.pdf) || statSync(out.pdf).mtimeMs < started) return { error: r.error ?? 'no new PDF produced' };
+  if (!out || !existsSync(out.pdf) || statSync(out.pdf).mtimeMs < started - 20) return { error: r.error ?? 'no new PDF produced' };
   const blocked = await factGate(out.html);
   if (blocked) return { error: blocked };
   const checks = checkCv(out.pdf, out.html, job.description);

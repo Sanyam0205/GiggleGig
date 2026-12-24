@@ -53,7 +53,7 @@ describe('retireStale', () => {
     retireStale(cfg, now());
     const stats = ingest([job('unseen', { postedAt: new Date().toISOString() }), job('old')], cfg);
     expect(status('unseen')).toBe('sourced');
-    expect(note('unseen')).toBe('listed again: back in Review');
+    expect(note('unseen')).toBe('listed again: back on the list');
     expect(status('old')).toBe('skipped');
     expect(stats).toMatchObject({ merged: 2, inserted: 1 });
   });

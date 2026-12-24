@@ -9,7 +9,8 @@ import { insideDir } from './guard.ts';
 import { checkCv } from './cv-checks.ts';
 import { renderResume } from './render.ts';
 import { alertSlip } from './notify.ts';
-import { urlKey } from './pipeline/ingest.ts';
+import { dedupeKey, urlKey } from './pipeline/ingest.ts';
+import { parseCsv } from './contacts.ts';
 import { postingFlag } from './pipeline/posting-guard.ts';
 
 export const STAGES = [
@@ -92,6 +93,37 @@ export function addManualJob(url: string, description: string, company = 'Unknow
   db.prepare(`INSERT OR IGNORE INTO jobs (id, dedupe_key, source, sources, company, title, url, apply_url, description, url_key)
     VALUES (?, ?, 'manual', '["manual"]', ?, ?, ?, ?, ?, ?)`).run(id, key, company, title, url, url, description, urlKey(url));
   return id;
+}
+
+const CSV_STATUS: Record<string, string> = { applied: 'applied', 'in process': 'interviewing', 'update received': 'interviewing', offer: 'offer', rejected: 'rejected', withdrawn: 'withdrawn' };
+
+/** Applications made outside the app, from a CSV with company, role, platform, applied_on and status columns, so the same job is not offered twice. */
+export function importApplied(csv: string) {
+  const [head, ...rows] = parseCsv(csv);
+  const at = (name: string) => { const i = head.findIndex((h) => h.trim().toLowerCase() === name); if (i < 0) throw new Error(`the CSV has no "${name}" column`); return i; };
+  const c = { company: at('company'), role: at('role'), platform: at('platform'), on: at('applied_on'), status: at('status') };
+  const add = db.prepare(`INSERT OR IGNORE INTO jobs (id, dedupe_key, source, sources, company, title, status, first_seen, last_seen, updated_at) VALUES (?, ?, 'tracker', '["tracker"]', ?, ?, ?, ?, ?, ?)`);
+  const move = db.prepare('UPDATE jobs SET status = ?, updated_at = ? WHERE id = ?');
+  const note = db.prepare('INSERT INTO job_history (job_id, status, note, ts) VALUES (?, ?, ?, ?)');
+  const OPEN = ['sourced', 'filtered', 'skipped', 'shortlisted', 'needs-referral'];
+  const n = { added: 0, matched: 0, skipped: 0 };
+  db.exec('BEGIN');
+  try {
+    for (const r of rows) {
+      const company = r[c.company]?.trim(), title = r[c.role]?.trim(), status = CSV_STATUS[r[c.status]?.trim().toLowerCase()];
+      if (!company || !title || !status || /^(not named|unnamed)/i.test(company)) { n.skipped++; continue; }
+      const day = /^\d{4}-\d{2}-\d{2}$/.test(r[c.on]?.trim() ?? '') ? `${r[c.on].trim()} 12:00:00` : new Date().toISOString().slice(0, 19).replace('T', ' ');
+      const key = dedupeKey({ source: 'tracker', company, title });
+      const old = db.prepare('SELECT id, status FROM jobs WHERE dedupe_key = ?').get(key) as { id: string; status: string } | undefined;
+      const id = old?.id ?? createHash('sha1').update(key).digest('hex').slice(0, 12);
+      if (old && !OPEN.includes(old.status)) { n.matched++; continue; }
+      if (old) { move.run(status, day, id); n.matched++; } else { add.run(id, key, company, title, status, day, day, day); n.added++; }
+      note.run(id, 'applied', `applied through ${r[c.platform]?.trim() || 'another site'}`, day);
+      if (status !== 'applied') note.run(id, status, 'from the application tracker', day);
+    }
+    db.exec('COMMIT');
+  } catch (e) { db.exec('ROLLBACK'); throw e; }
+  return n;
 }
 
 /** Every kind of slip the desk knows how to show. `cli queue` refuses anything else. */

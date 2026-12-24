@@ -45,6 +45,12 @@ export interface SearchConfig {
   /** only: drop every role that is not remote and open to `locations`. */
   remote: { accept: boolean; only?: boolean };
   maxAgeDays: number;
+  /** Hard rules checked on the posting itself, before any AI: the most years it may ask, and cities where office work is fine even when `remote.only`. */
+  fit?: { maxYears?: number; officeLocations?: string[] };
+  /** Sites whose links are never kept, whatever source they came through (for example linkedin.com). */
+  blockedSites?: string[];
+  /** The hands-off loop (os/pipeline/auto.ts): how often it runs while the desk is open, how many roles a day it shows, how many CVs it prepares. */
+  auto?: { enabled: boolean; everyHours: number; perDay: number; tailorPerDay: number };
   thresholds: { skip: number; apply: number };
   /** auto: the briefing tailors every shortlisted role ≥ autoTailorMin. manual: you press Tailor on the desk. */
   /** reviseAfterReview: one automatic revision when the reviewer agents flag problems (default on). */
@@ -60,7 +66,7 @@ export interface SearchConfig {
   calendar?: { enabled: boolean };
   /** lan: let other devices on the network reach the desk (with the token). Off by default; takes effect on the next start. */
   desk?: { lan?: boolean };
-  /** Times of day ("HH:MM") the system scheduler runs a full search. Set from Profile → Sources. */
+  /** Times of day ("HH:MM") the system scheduler runs a full search. Set from Settings → All sources and alerts. */
   searchTimes?: string[];
   /** autoEvaluate: false keeps the costly full evaluation for the roles you pick. */
   engine: { enabled: boolean; triageBatch: number; evaluatePerRun: number; evaluateFastlane: number; autoEvaluate?: boolean };
@@ -94,6 +100,12 @@ export interface SearchConfig {
     /** Startup and remote-first boards. `boards` picks which run; the rest say what to ask each one for. */
     startups: { enabled: boolean; boards: string[]; remoteCountry: string; wellfoundLocation: string; wellfoundRoles: string[]; rocketshipRoles: string[]; skills: string[] };
     apis: { jsearch: boolean; adzuna: boolean; jooble: boolean; places: string[]; jsearchPerRun: number; adzunaPerRun: number; jooblePerRun: number };
+    /** Boards of an investor's portfolio companies: Getro (numeric collection) or Consider (board id). */
+    investors?: { name: string; key: string; kind: 'getro' | 'consider'; id: string; url: string }[];
+    /** Hirist keyword pages to read (the part of its address before "-jobs"). */
+    hiristSkills?: string[];
+    /** Instahyre pages to read (the part of its address before "-jobs"). */
+    instahyrePages?: string[];
   };
   /** Which model runs each agent role; `default` covers any role not named. */
   agents: { routes: Record<string, AgentRoute> & { default: AgentRoute } };
@@ -135,9 +147,10 @@ export function preferenceRules(cfg: SearchConfig): string {
   const p = cfg.preferences ?? {};
   const rules: string[] = [];
   const home = p.country || cfg.locations[0] || "the candidate's country";
-  if (cfg.remote.only) rules.push(`Remote only, open to someone living in ${home}. Office, hybrid, or remote restricted to other countries = Hard DQ.`);
+  if (cfg.remote.only) rules.push(`Remote only, open to someone living in ${home}${cfg.fit?.officeLocations?.length ? `, or office and hybrid roles in ${cfg.fit.officeLocations.join(', ')}` : ''}. Office or hybrid anywhere else, or remote restricted to other countries = Hard DQ.`);
   else if (p.remotePreferred) rules.push(`Remote roles open to someone living in ${home} score highest. Office or hybrid roles in ${home} are fine (no penalty beyond that preference). Office roles abroad, or remote restricted to other countries = Hard DQ.`);
   if (p.minAnnualSalary && p.currency) rules.push(`Pay floor: ${money(p.minAnnualSalary, p.currency, p.locale)} a year. A posted range in ${p.currency.toUpperCase()} whose top is below it = Hard DQ. Pay in another currency, or unknown pay, is neutral: do not convert or estimate.`);
+  if (cfg.fit?.maxYears != null) rules.push(`Roles that require more than ${cfg.fit.maxYears} years of experience = Hard DQ.`);
   if (p.experience) rules.push(`Experience: roles asking ${p.experience} years fit best; roles that require clearly more score lower.`);
   if (p.seniority) rules.push(`Level: the candidate is ${p.seniority}. Roles clearly above or below that level score lower.`);
   if (p.exclude?.length) rules.push(`Hard DQ: ${p.exclude.join(', ')}.`);

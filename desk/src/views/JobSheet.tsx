@@ -9,7 +9,6 @@ import { Kit } from '../parts/Kit';
 import { ResumeFrame } from '../parts/ResumeFrame';
 import { Markdown } from '../parts/Markdown';
 import { Eligibility } from '../parts/Notice';
-import { laneOf } from '../parts/lanes';
 import { placeOf, RoleWarnings } from '../parts/Classified';
 import { platformName } from '../parts/platform';
 import { agentName } from '../parts/DispatchLog';
@@ -54,7 +53,7 @@ export function JobSheet({ id, back }: { id: string; back: string }) {
           <div>
             <h2>{job.title} — {job.company}</h2>
             <div className="muted" style={{ fontSize: 13.5 }}>
-              {placeOf(job) ?? 'Location not stated'}{pay ? ` · ${pay}` : ''} · found {ago(job.first_seen)} via {[...new Set<string>(job.sources.map(platformName))].join(', ')} · <b>{laneOf(job.status).title}: {job.status.replace(/-/g, ' ')}</b>
+              {placeOf(job) ?? 'Location not stated'}{pay ? ` · ${pay}` : ''} · found {ago(job.first_seen)} via {[...new Set<string>(job.sources.map(platformName))].join(', ')}{job.status === 'sourced' ? '' : <> · <b>{job.status.replace(/-/g, ' ')}</b></>}
             </div>
           </div>
           <span className="sp" />
@@ -64,7 +63,6 @@ export function JobSheet({ id, back }: { id: string; back: string }) {
         <div className="actions">
           {job.apply_url && <a className="btn ghost" href={job.apply_url} target="_blank" rel="noreferrer"><Icon name="open" size={16} />Posting</a>}
           {cvPdf && <a className="btn ghost" href={cvPdf} target="_blank" rel="noreferrer"><Icon name="doc" size={16} />CV PDF</a>}
-          <a className="btn ghost" href={`#/find/${encodeURIComponent(job.company)}`}>All roles at {job.company}</a>
           <span className="sp" />
           <select className="field" value="" onChange={(e) => e.target.value && act('move', () => api.setStatus(id, e.target.value, 'set on desk'), `Moved to ${e.target.value.replace(/-/g, ' ')}.`)} aria-label="Move to stage">
             <option value="">Change status…</option>
@@ -75,18 +73,7 @@ export function JobSheet({ id, back }: { id: string; back: string }) {
         <Gates job={job} />
         <RoleWarnings deadline={job.deadline} appliedHere={job.appliedHere} />
 
-        {!eng && job.status !== 'evaluating' && (
-          <section className="tailor-box">
-            <h3>Evaluate this role</h3>
-            <p className="muted small">{job.triage ? `Quick review: ${job.triage.verdict.toLowerCase()}, ${job.triage.score} of 5. ${job.triage.reason}` : 'Not reviewed yet.'} A full evaluation writes a report: requirement-by-requirement CV match, level strategy, comp, interview plan and posting legitimacy, scored 1–5.</p>
-            <div className="row-actions">
-              {job.triage?.blocked && <textarea className="msg short" placeholder={job.triage.blocked} value={answer} onChange={(e) => setAnswer(e.target.value)} aria-label="Your answer" />}
-              <button className="btn frank" disabled={busy === 'eval' || (job.triage?.blocked && !answer.trim())} onClick={() => act('eval', () => api.evaluate(id, answer.trim() || undefined), 'Evaluating: about 3 minutes. This sheet updates when the report lands.')}>{busy === 'eval' ? <span className="spin" /> : null}Evaluate</button>
-              <span className="muted small">About 3–6 minutes.</span>
-            </div>
-          </section>
-        )}
-        {job.status === 'evaluating' && <p className="notice small">Evaluation in progress: see the agent register.</p>}
+        {job.status === 'evaluating' && <p className="notice small">Evaluation in progress: see Activity.</p>}
 
         {eng && (
           <section>
@@ -111,13 +98,13 @@ export function JobSheet({ id, back }: { id: string; back: string }) {
             <textarea className="msg short" placeholder="Optional instructions, e.g. lead with the API work; keep the oldest role to one line"
               value={notes} onChange={(e) => setNotes(e.target.value)} aria-label="Tailoring instructions" />
             <div className="row-actions">
-              <button className="btn frank" disabled={busy === 'tailor'} onClick={() => act('tailor', () => api.tailor(id, notes || undefined), 'Tailoring: about 6 minutes. The CV lands under Today → Waiting for you.')}>
+              <button className="btn frank" disabled={busy === 'tailor'} onClick={() => act('tailor', () => api.tailor(id, notes || undefined), 'Tailoring: about 6 minutes. It appears on Jobs when it is ready.')}>
                 {busy === 'tailor' ? <span className="spin" /> : null}{hasResume ? 'Re-tailor' : 'Tailor resume'}
               </button>
               <span className="muted small">Agents compare the role with the candidate profile, tailor a resume, check its claims, and prepare a one-page PDF. Usually 5–10 minutes.</span>
             </div>
           </section>
-        ) : job.status === 'tailoring' ? <p className="notice small">Tailoring in progress — see the dispatch log.</p> : null}
+        ) : job.status === 'tailoring' ? <p className="notice small">Tailoring in progress — see Activity.</p> : null}
 
         {fit && !eng && (
           <section>
@@ -140,8 +127,6 @@ export function JobSheet({ id, back }: { id: string; back: string }) {
         {['interviewing', 'offer'].includes(job.status) && (
           <ModePanel mode="interview-redflag" jobId={id} title="Check for red flags" blurb="Looks at how they interviewed you for signs the job may be trouble: vague scope, interviewers who contradict each other, questions they should not ask." inputLabel="Paste what the interviewer said or asked, or your notes from the round" />
         )}
-
-        <Referral jobId={id} company={job.company} />
 
         <section>
           <div className="tabs" role="tablist">
@@ -168,9 +153,22 @@ export function JobSheet({ id, back }: { id: string; back: string }) {
           ))}
         </section>
 
+        {!eng && job.status !== 'evaluating' && (
+          <section className="tailor-box">
+            <h3>Want a deeper read?</h3>
+            <p className="muted small">{job.triage ? `Quick review: ${job.triage.verdict.toLowerCase()}, ${job.triage.score} of 5. ${job.triage.reason}` : 'Not reviewed yet.'} A full evaluation compares every requirement with your CV and writes a report.</p>
+            <div className="row-actions">
+              {job.triage?.blocked && <textarea className="msg short" placeholder={job.triage.blocked} value={answer} onChange={(e) => setAnswer(e.target.value)} aria-label="Your answer" />}
+              <button className="btn frank" disabled={busy === 'eval' || (job.triage?.blocked && !answer.trim())} onClick={() => act('eval', () => api.evaluate(id, answer.trim() || undefined), 'Evaluating: about 3 minutes. This sheet updates when the report lands.')}>{busy === 'eval' ? <span className="spin" /> : null}Evaluate</button>
+              <span className="muted small">About 3–6 minutes.</span>
+            </div>
+          </section>
+        )}
+
+        <details className="fold"><summary>Ask someone at {job.company} for a referral</summary><Referral jobId={id} company={job.company} /></details>
+        <details className="fold"><summary>History</summary>
         <section>
-          <h3>History</h3>
-          <ol className="history">
+                    <ol className="history">
             {job.history.map((h: any, i: number) => <li key={i}><span className="mono muted">{ago(h.ts)}</span><span>{h.status.replace(/-/g, ' ')}</span><span className="muted">{h.note}</span></li>)}
             {job.history.length === 0 && <li><span className="muted">Sourced {ago(job.first_seen)}; no moves yet.</span></li>}
           </ol>
@@ -181,6 +179,7 @@ export function JobSheet({ id, back }: { id: string; back: string }) {
             {job.runs.map((r: any) => <div key={r.id} className="li"><a href={`#/agents/${r.id}`}>{agentName(r.agent)} · {r.status}</a><span className="mono">{ago(r.started_at)}</span></div>)}
           </section>
         )}
+        </details>
       </div>
     </div>
   );

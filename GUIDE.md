@@ -14,37 +14,32 @@ You need a Mac or Windows PC, [Node.js](https://nodejs.org) 23.6 or newer, and [
 
 ## Your first search
 
-**Today** shows a "Getting started" list until these are done:
+**Jobs** shows a "Getting started" list until these are done:
 
 1. **Claude Code signed in.** The agents that review roles and write drafts run through it.
-2. **Your resume.** On **Profile**, press **Update resume** and choose your resume (PDF, Word, text or Markdown, up to 5 MB). GiggleGig builds your profile from it in a few minutes. Every CV it writes later is fact-checked against this resume.
-3. **What the resume does not say.** "Needs you" on Profile asks for the facts it will not guess: your country, your currency, your level. Until you answer, the features that need them stay off.
-4. **Search.** Press **Search everything now** on Find (or Search on Today or Review). Roles appear as each source finishes, and each gets a quick review.
+2. **Your resume.** In **Settings**, press **Upload a new resume** (PDF, Word, text or Markdown, up to 5 MB). GiggleGig builds your profile from it in a few minutes. Every CV it writes later is checked against it.
+3. **What the resume does not say.** Settings asks for the facts it will not guess: your country, your currency, your level.
+4. **Search.** Press the button. After this first time it searches by itself while the desk is open.
 
 ## Every day
 
-- **Review**: every role worth a look, best fit first. Read the full description and the checks beside it. **Evaluate** writes a full report (requirement by requirement, pay, red flags, a verdict). **Change status…** moves a role yourself, for example to applied when you applied on your own; **Open full sheet** shows everything about it. A repost whose page shows an old date is skipped for you. A role is marked **Closes in 3d** when its posting gives a deadline within a week, and **Applied here before** when you already applied to another role at that company. Today asks you about applications with no reply in 60 days, and a role at interview stage has a **Check for red flags** box. A role shows "Check eligibility" or "Check language" when the posting asks for something you may not have. A posting that tries to give instructions to the agents is held back until you have read it.
-- **Tailor CV** writes a one-page CV for that role from your resume. Three reviewers check it and one revision fixes what they flag. It waits on **Today** for your approval, with any warnings (page count, a phrase copied from the posting).
-- **Apply yourself.** Approving opens the apply page. You apply, then press **Mark applied**. GiggleGig keeps an exact copy of the CV, letter and posting you sent.
-- **Cover letter**: on a role, the **Cover letter** tab asks you a few questions, then drafts the letter.
-- **Applications**: everything you acted on, by stage, with interview prep and **Compare offers**.
+Open **Jobs**. You see at most ten. Each fits your rules, was read in full and was open when last checked.
 
-## Grow your profile
+- **Apply** checks the posting once more, opens it, and asks whether you applied. Press **Yes, I applied** and it moves to Applied. If the page says the job is closed, press **It was closed**.
+- **Tailor CV** writes a one-page CV for that role in about 10 minutes. For the best one or two a day it is already there: **See your CV**.
+- **Not for me** asks why. The next reviews learn from your answer.
+- **Show maybes** lists open roles that are a weaker fit.
 
-On Profile → Resume & preferences:
+A job's title opens the full description, a deeper evaluation, a cover letter, drafted form answers and a referral message.
 
-- **How you work and how you write.** A few lines on how you like to work, and a sample of your own writing. Reviews use the first for team fit; letters match the voice of the second.
-- **Find skills your resume leaves out** and **Add a project or article** show a proposal first. Nothing changes until you press **Approve and add to my profile**, and a backup is taken first.
-- **What to learn next**, **Is this course worth it?**, **Is this side project worth it?** give advice only.
-- On Find, **Also try these titles** suggests job titles your search misses.
+**Applied** shows what needs you: messages to send, and applications with no reply for 60 days. Use **Update…** when you hear back.
 
-## Sources
+## Settings
 
-Profile → Sources & alerts lists every source with what it found. Switch sources on or off there. Optional extras:
-
-- **Job-board API keys** in the `.env` file (JSearch, Adzuna, Jooble, Firecrawl).
-- **Alert emails** from Gmail, read-only, once you confirm the Google account is yours.
-- **Boards read in a browser window**, for boards that block the other sources. Paste the address of a search you ran on the board. **Read now** opens a visible window that is never signed in, reads one or two pages slowly, and stops at any sign-in page or CAPTCHA. The board's terms may forbid this; a block on your connection is your risk, so each board is off until you switch it on.
+- **Works by itself:** automatic search on or off, how often, how many jobs to show, how many CVs to prepare a day.
+- **Your rules:** the most years a job may ask, the lowest pay, the cities where office work is fine, job titles to search for and to avoid.
+- **Where it looks:** every board and what it gave you.
+- **More:** single sources and alerts, ways to grow your profile, contacts, usage, backups and phone access.
 
 ## What it will never do
 
@@ -55,18 +50,20 @@ Profile → Sources & alerts lists every source with what it found. Switch sourc
 
 ## Your data
 
-Everything stays in the GiggleGig folder on your computer: the job database in `data/`, your profile in `context/` and `engine-data/`, drafts in `output/`. A backup is taken before every risky step (a new resume, a profile addition, a merge); ten are kept in `data/backups/`. Profile → Usage & data has **Back up now** and **Export applications**.
+Everything stays in the GiggleGig folder on your computer: the job database in `data/`, your profile in `context/` and `engine-data/`, drafts in `output/`. A backup is taken every day and before every risky step; ten are kept in `data/backups/`. Settings → Usage, backups and phone has **Back up now** and **Export applications**.
 
-**Update resume** keeps your jobs and applications. **Start a new candidate** clears them (after a backup) and starts over with someone else's resume.
+**Upload a new resume** keeps your jobs and applications. **Start over for someone else** clears them (after a backup) and starts over with someone else's resume.
 
-The desk answers only on this computer. **Phone access** (Profile → Usage & data) lets your phone on the same Wi-Fi open it with a private link. Do not open it to the internet: the link is not a password.
+The desk answers only on this computer. **Phone access** (Settings → Usage, backups and phone) lets your phone on the same Wi-Fi open it with a private link. Do not open it to the internet: the link is not a password.
 
 ## When something goes wrong
 
 - The desk says it is not built: run `npm run setup`.
-- An agent run fails at once: run `npm run doctor`; Claude Code may be signed out or at its usage limit (Profile → Usage & data shows the limit).
-- A source finds nothing: Profile → Sources & alerts shows each source's last result and error.
-- Every agent run is in **Agents** (bottom of the rail), step by step, with **Stop**.
+- Jobs says your Claude sign-in expired: open Terminal, run `claude`, type `/login`, then press **I signed in**.
+- The desk says the folder belongs to another system: a second copy (such as a container) tried to use the same files. Run only one.
+- An agent run fails at once: run `npm run doctor`; Claude Code may be signed out or at its usage limit (Settings → Usage, backups and phone shows the limit).
+- A source finds nothing: Settings → All sources and alerts shows each source's last result and error.
+- Every agent run is in **Activity** (bottom of the rail), step by step, with **Stop**.
 
 ## Help & About
 

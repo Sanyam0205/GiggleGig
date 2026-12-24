@@ -167,6 +167,7 @@ describe('a scan survives failing sources', () => {
     saveSearch((c) => {
       c.titleInclude = ['nurse']; c.queries = ['nurse'];
       c.sources.jobspy.enabled = false; c.sources.startups.enabled = false; c.sources.webSearch.enabled = false;
+      c.sources.remoteok = true; c.sources.remotive = true; c.sources.hackernews = true;
       if (c.sources.firecrawl) c.sources.firecrawl.enabled = false;
       c.sources.apis = { ...c.sources.apis, jsearch: false, adzuna: false, jooble: false };
     });
@@ -204,13 +205,13 @@ describe('broken sources (sourcing plan step 6)', () => {
     expect(urls[1]).not.toMatch(/country=/);
   });
 
-  it('stops a board at its first 429, after every skill\'s first page', async () => {
+  it('stops a board at its first 429, after every page has been tried once', async () => {
     const urls: string[] = [];
-    vi.stubGlobal('fetch', async (u: any) => (urls.push(String(u)), urls.length < 3 ? json({ objects: [] }) : new Response('', { status: 429 })));
+    vi.stubGlobal('fetch', async (u: any) => (urls.push(String(u)), urls.length < 3 ? new Response('<li><a href="https://www.instahyre.com/job-1-dev-at-acme-pune/">Acme - Developer</a>, Pune </li>') : new Response('', { status: 429 })));
     const log: string[] = [];
-    try { await fetchInstahyre(startups({ skills: ['python', 'react'] }), (l) => log.push(l)); } finally { vi.unstubAllGlobals(); }
-    expect(urls.map((u) => new URL(u).searchParams.get('skills') + '|' + new URL(u).searchParams.get('offset'))).toEqual(['python|0', 'react|0', 'python|20']);
-    expect(log.join('\n')).toMatch(/rate-limited \(429\), 7 pages left/);
+    try { await fetchInstahyre({ ...cfg(), sources: { ...cfg().sources, instahyrePages: ['python', 'react'] } }, (l) => log.push(l)); } finally { vi.unstubAllGlobals(); }
+    expect(urls.map((u) => new URL(u).pathname + new URL(u).search)).toEqual(['/python-jobs/?page=1', '/react-jobs/?page=1', '/python-jobs/?page=2']);
+    expect(log.join('\n')).toMatch(/rate-limited \(429\), 1 pages left/);
   }, 15_000);
 
   it('RemoteRocketship names a role slug the site does not know, once', async () => {

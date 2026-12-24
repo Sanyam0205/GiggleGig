@@ -75,7 +75,7 @@ export function Agents({ runId }: { runId?: number }) {
                 <div ref={endRef} />
               </div>
             </>
-          ) : <div className="counter-empty"><h3>No runs yet.</h3><p>Start a briefing from Today; each agent's steps stream here as they happen.</p></div>}
+          ) : <div className="counter-empty"><h3>No runs yet.</h3><p>Press Search now on Jobs; each agent's steps stream here as they happen.</p></div>}
         </div>
       </div>
     </>

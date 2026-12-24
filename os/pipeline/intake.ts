@@ -16,7 +16,7 @@ const REQUIRED = [ENGINE_FILES.cv, ENGINE_FILES.profile, join(ENGINE_DATA, 'mode
 
 /** What is wrong with the profile the setup agent left behind, or null when the search can rely on it. */
 async function problemWith(since: number): Promise<string | null> {
-  const stale = REQUIRED.filter((f) => !existsSync(f) || statSync(f).mtimeMs < since);
+  const stale = REQUIRED.filter((f) => !existsSync(f) || statSync(f).mtimeMs < since - 20);
   if (stale.length) return `not written: ${stale.map((f) => `${basename(dirname(f))}/${basename(f)}`).join(', ')}`;
   if (readFileSync(ENGINE_FILES.cv, 'utf8').trim().length < 200) return 'cv.md is nearly empty';
   const cfg = loadSearch();
@@ -62,7 +62,7 @@ export async function intake(file: string, update = false): Promise<{ ok: boolea
   if (!update) addCountrySources();
   const portals = syncPortals();
   setCandidateState('ready');
-  run.log(`Profile ready: ${loadSearch().queries.length} queries and ${portals.companies} company boards. Press Search on Review to look for roles.`);
+  run.log(`Profile ready: ${loadSearch().queries.length} queries and ${portals.companies} company boards. Press Search now on Jobs to look for roles.`);
   run.finish('profile built');
   return { ok: true };
 }

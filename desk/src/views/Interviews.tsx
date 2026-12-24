@@ -7,6 +7,8 @@ const TYPE_LABEL: Record<string, string> = {
 
 export function Interviews({ embedded = false }: { embedded?: boolean }) {
   const { data } = useLive(api.interviews, [], () => false);
+  // Inside Applied, two empty boxes say nothing.
+  if (embedded && !data?.upcoming.length && !data?.weakSpots.length) return null;
   return (
     <>
       {!embedded && (

@@ -60,7 +60,7 @@
     "ats": true,
     "engineBoards": [],
     "jobspy": {
-      "enabled": true,
+      "enabled": false,
       "sites": [
         "linkedin",
         "indeed",
@@ -69,18 +69,19 @@
       "locations": [],
       "country": "",
       "resultsPerQuery": 30,
-      "hoursOld": 72
+      "hoursOld": 72,
+      "_comment": "The mass job boards, through JobSpy. Off by default: every posting there draws thousands of applications."
     },
-    "remoteok": true,
-    "remotive": true,
-    "hackernews": true,
+    "remoteok": false,
+    "remotive": false,
+    "hackernews": false,
     "gmailAlerts": {
       "enabled": false,
       "lookbackDays": 2,
       "senders": []
     },
     "webSearch": {
-      "enabled": true,
+      "enabled": false,
       "maxQueries": 6
     },
     "apis": {
@@ -100,8 +101,7 @@
         "wellfound",
         "ycombinator",
         "himalayas",
-        "remoterocketship",
-        "weworkremotely"
+        "arc"
       ],
       "remoteCountry": "",
       "wellfoundLocation": "",
@@ -115,7 +115,7 @@
     },
     "firecrawl": {
       "_comment": "Needs the Firecrawl MCP server (.mcp.json) approved and signed in once in Claude Code. Calls use Firecrawl credits.",
-      "enabled": true,
+      "enabled": false,
       "maxCalls": 40,
       "maxCompanies": 15,
       "platforms": [
@@ -147,7 +147,10 @@
       "_comment": "Firecrawl's search API with your own key (FIRECRAWL_API_KEY in .env). Only role titles and locations are sent. Each call uses Firecrawl credits.",
       "enabled": true,
       "maxCalls": 10
-    }
+    },
+    "investors": [],
+    "hiristSkills": [],
+    "instahyrePages": []
   },
   "limits": {
     "scoreBatchSize": 8,
@@ -226,5 +229,17 @@
     "experience": "",
     "exclude": [],
     "notes": []
+  },
+  "fit": {
+    "_comment": "maxYears: the most years of experience a posting may ask (blank: any). officeLocations: cities where office work is fine even when remote.only is on.",
+    "officeLocations": []
+  },
+  "blockedSites": [],
+  "auto": {
+    "_comment": "The hands-off round while the desk is open. tailorPerDay applies only while automation.tailor is \"auto\".",
+    "enabled": true,
+    "everyHours": 6,
+    "perDay": 10,
+    "tailorPerDay": 2
   }
 }

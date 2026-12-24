@@ -9,6 +9,7 @@ import { engineScan } from '../engine/scan.ts';
 import { fetchHackerNews, fetchRemoteOk, fetchRemotive } from '../sources/feeds.ts';
 import { fetchJobSpy } from '../sources/jobspy.ts';
 import { STARTUP_BOARDS } from '../sources/startups.ts';
+import { fetchInvestor } from '../sources/curated.ts';
 import { fetchGmailAlerts, fetchWebSearch } from '../sources/agents.ts';
 import { fetchFirecrawl } from '../sources/firecrawl.ts';
 import { fetchAtsSearch, fetchFirecrawlApi } from '../sources/firecrawl-api.ts';
@@ -53,7 +54,7 @@ export async function scout(only?: string[], o: ScoutOverrides = {}) {
 
   // Saved as each source finishes, so a slow or hung source never holds back the others, and stopping a scout keeps what it found.
   const stats: IngestStats = { seen: 0, inserted: 0, merged: 0, filtered: 0 };
-  // What each source returned this run, for Profile → Sources. A source with no key or a rate limit shows 0; its log line says why.
+  // What each source returned this run, for Settings. A source with no key or a rate limit shows 0; its log line says why.
   const health: Record<string, { found: number; error?: string }> = {};
   const keep = (name: string, jobs: RawJob[]) => {
     (health[name] ??= { found: 0 }).found += jobs.length;
@@ -78,6 +79,7 @@ export async function scout(only?: string[], o: ScoutOverrides = {}) {
   if (src.hackernews && on('hackernews')) guard('hackernews', fetchHackerNews(run.log));
   if (src.startups?.enabled && on('startups')) {
     for (const name of src.startups.boards) if (STARTUP_BOARDS[name]) guard(name, STARTUP_BOARDS[name](cfg, run.log));
+    for (const b of src.investors ?? []) guard(b.key, fetchInvestor(b, cfg, run.log));
   }
   if (src.gmailAlerts.enabled && on('gmail') && !gmailAcknowledged().acknowledged) run.log(`Gmail alerts skipped. ${GMAIL_NOT_CONFIRMED}`);
   else if (src.gmailAlerts.enabled && on('gmail')) {
