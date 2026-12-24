@@ -1,4 +1,21 @@
+<div align="center">
+
 # GiggleGig
+
+**AI agents that find, screen and score jobs and draft tailored CVs. A human approves every draft.**
+
+[What it does](#what-it-does) · [Quick start](#quick-start) · [User guide](GUIDE.md) · [Security and privacy](#security-and-privacy)
+
+<img src=".github/assets/demo.webp" alt="The GiggleGig desk: new matches and the agent register, then roles sorted by fit, with one role opened to show its checks, pay and job description" width="880">
+
+<br>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset=".github/assets/stack-dark.svg">
+  <img src=".github/assets/stack-light.svg" alt="Built with TypeScript, Node.js, React, Vite, SQLite, Python, Claude Code and Vitest" width="700">
+</picture>
+
+</div>
 
 A personal, agent-run job search that runs on your own computer. Upload a resume and GiggleGig:
 
